@@ -41,6 +41,8 @@
     <script src="https://cdnjs.cloudflare.com/ajax/libs/crypto-js/4.1.1/crypto-js.min.js"></script>
     <!-- LZ-String (for URL snapshot compression) -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/lz-string/1.5.0/lz-string.min.js"></script>
+    <!-- Tone.js (for optional audio cues) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.min.js"></script>
 
     <!-- Firebase SDKs -->
     <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
@@ -65,8 +67,15 @@
             </div>
         </div>
 
-        <div class="flex flex-wrap justify-center items-center gap-3 md:gap-6 w-full md:w-auto">
-            <!-- Term Selector Removed -->
+        <div class="flex flex-wrap justify-center items-center gap-3 md:gap-4 w-full md:w-auto">
+            <!-- Live UTC Clock Display -->
+            <div class="bg-slate-900/90 border border-slate-700/80 px-3 py-1 rounded-lg flex items-center gap-2 h-[34px]">
+                <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                <div class="text-right leading-tight">
+                    <div id="live-clock" class="font-mono text-xs font-semibold text-slate-200">00:00:00 UTC</div>
+                    <div id="live-date" class="text-[10px] text-slate-400">Loading...</div>
+                </div>
+            </div>
 
             <!-- Global Date Filters -->
             <div class="flex items-center gap-2 bg-slate-800 border border-slate-700 rounded p-1 px-2 h-[34px]">
@@ -115,6 +124,10 @@
         <nav class="w-full md:w-64 flex flex-row md:flex-col gap-2 shrink-0 overflow-x-auto pb-2 md:pb-0">
             <button onclick="switchTab('dashboard')" id="nav-dashboard" class="nav-btn flex-shrink-0 whitespace-nowrap flex items-center gap-3 px-4 py-3 rounded-lg text-left transition-all bg-indigo-600/10 text-indigo-400 border border-indigo-500/20 font-medium">
                 <i class="fa-solid fa-chart-line w-5 text-center"></i> Executive Dashboard
+            </button>
+            <button onclick="switchTab('chronoroster')" id="nav-chronoroster" class="nav-btn flex-shrink-0 whitespace-nowrap flex items-center justify-between px-4 py-3 rounded-lg text-left transition-all hover:bg-slate-800/50 text-slate-300 hover:text-white border border-transparent hover:border-slate-700/50">
+                <span class="flex items-center gap-3"><i class="fa-solid fa-clock-rotate-left w-5 text-center text-cyan-400"></i> 24H Live Dial</span>
+                <span class="text-[10px] bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 px-1.5 py-0.5 rounded-full font-mono">24H</span>
             </button>
             <button onclick="switchTab('discord-hub')" id="nav-discord-hub" class="nav-btn flex-shrink-0 whitespace-nowrap flex items-center justify-between px-4 py-3 rounded-lg text-left transition-all hover:bg-slate-800/50 text-slate-300 hover:text-white border border-transparent hover:border-slate-700/50">
                 <span class="flex items-center gap-3"><i class="fa-brands fa-discord w-5 text-center"></i> Ingestion Hub</span>
@@ -306,6 +319,189 @@
                 </div>
             </div>
 
+            <!-- TAB: ChronoRoster 24H Live Dial & Hub -->
+            <div id="tab-chronoroster" class="tab-content flex-col gap-6">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div>
+                        <h2 class="text-2xl font-bold flex items-center gap-2 text-white">
+                            <i class="fa-solid fa-clock-rotate-left text-cyan-400"></i>
+                            ChronoRoster 24H Dial & Live Hub
+                            <span class="text-xs bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 px-2 py-0.5 rounded-full font-mono">24H LIVE</span>
+                        </h2>
+                        <p class="text-xs text-slate-400 mt-1">24-hour concentric shift schedule dial, live clock-in verification, and hourly differential tracking.</p>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <button onclick="openRosterModal()" class="flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-500 text-white px-3.5 py-2 rounded-lg text-xs font-semibold shadow-md shadow-indigo-600/20 transition-colors">
+                            <i class="fa-solid fa-user-plus"></i> Schedule Member
+                        </button>
+                        <button onclick="switchTab('discord-hub')" class="flex items-center gap-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 px-3.5 py-2 rounded-lg text-xs font-medium transition-colors">
+                            <i class="fa-brands fa-discord text-[#5865F2]"></i> Parse Bot Commands
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Top Quick Status Cards -->
+                <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+                    <div class="bg-slate-900/70 border border-slate-800 rounded-2xl p-4 flex items-center justify-between">
+                        <div>
+                            <p class="text-xs font-medium text-slate-400">Scheduled Now</p>
+                            <h3 id="statScheduledNow" class="text-2xl font-bold text-white mt-1">0</h3>
+                            <p class="text-[11px] text-slate-500 mt-0.5">Active roster slots</p>
+                        </div>
+                        <div class="w-11 h-11 rounded-xl bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center text-indigo-400">
+                            <i class="fa-solid fa-calendar-check text-xl"></i>
+                        </div>
+                    </div>
+
+                    <div class="bg-slate-900/70 border border-slate-800 rounded-2xl p-4 flex items-center justify-between">
+                        <div>
+                            <p class="text-xs font-medium text-slate-400">Clocked In Now</p>
+                            <h3 id="statClockedIn" class="text-2xl font-bold text-emerald-400 mt-1">0</h3>
+                            <p class="text-[11px] text-emerald-500/80 mt-0.5" id="statAttendanceRate">100% on schedule</p>
+                        </div>
+                        <div class="w-11 h-11 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400">
+                            <i class="fa-solid fa-fingerprint text-xl"></i>
+                        </div>
+                    </div>
+
+                    <div class="bg-slate-900/70 border border-slate-800 rounded-2xl p-4 flex items-center justify-between">
+                        <div>
+                            <p class="text-xs font-medium text-slate-400">Missing / Late</p>
+                            <h3 id="statMissingClockins" class="text-2xl font-bold text-rose-400 mt-1">0</h3>
+                            <p class="text-[11px] text-rose-500/80 mt-0.5">Needs check-in</p>
+                        </div>
+                        <div class="w-11 h-11 rounded-xl bg-rose-500/10 border border-rose-500/20 flex items-center justify-center text-rose-400">
+                            <i class="fa-solid fa-circle-exclamation text-xl"></i>
+                        </div>
+                    </div>
+
+                    <div class="bg-slate-900/70 border border-slate-800 rounded-2xl p-4 flex items-center justify-between">
+                        <div>
+                            <p class="text-xs font-medium text-slate-400">Projected 24H Pay</p>
+                            <h3 id="statProjectedPay" class="text-2xl font-bold text-amber-400 mt-1">$0.00</h3>
+                            <p class="text-[11px] text-slate-500 mt-0.5">Base + Hourly Differentials</p>
+                        </div>
+                        <div class="w-11 h-11 rounded-xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-400">
+                            <i class="fa-solid fa-coins text-xl"></i>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Main Circular Dial + Live Clock-In Split -->
+                <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+                    <!-- Big Circle View (Col 7) -->
+                    <div class="lg:col-span-7 bg-slate-900/70 border border-slate-800 rounded-3xl p-6 relative overflow-hidden shadow-2xl flex flex-col items-center justify-center min-h-[560px]">
+                        <div class="absolute -top-32 -left-32 w-80 h-80 bg-indigo-600/15 rounded-full blur-3xl pointer-events-none"></div>
+                        <div class="absolute -bottom-32 -right-32 w-80 h-80 bg-purple-600/10 rounded-full blur-3xl pointer-events-none"></div>
+
+                        <!-- Dial Header Controls -->
+                        <div class="w-full flex flex-wrap items-center justify-between gap-2 mb-2 relative z-10">
+                            <div>
+                                <h3 class="text-base font-bold text-white flex items-center gap-2">
+                                    <span>24-Hour Circular Dial</span>
+                                    <span class="text-xs font-normal text-slate-400">(00:00 - 24:00)</span>
+                                </h3>
+                                <p class="text-xs text-slate-400">Each arc represents 1 scheduled paramedic shift around the 24H day</p>
+                            </div>
+                            <div class="flex items-center gap-2">
+                                <button onclick="toggleDialTimeMode()" id="dialTimeModeBtn" class="text-xs px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 font-mono transition-colors">
+                                    Time: Live Local
+                                </button>
+                                <button onclick="render24HourDial()" title="Refresh Dial" class="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 transition-colors">
+                                    <i class="fa-solid fa-arrows-rotate text-sm"></i>
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- Optional Demo Time Scrubber -->
+                        <div id="dialTimeScrubberWrap" class="hidden w-full bg-slate-950/60 border border-slate-800 rounded-xl px-3 py-2 mb-2 flex items-center gap-3 relative z-10">
+                            <span class="text-[11px] text-indigo-300 font-mono whitespace-nowrap">Scrub Time:</span>
+                            <input type="range" id="dialTimeScrubber" min="0" max="1439" value="810" oninput="onDialScrub(this.value)" class="flex-1 accent-indigo-500 cursor-pointer">
+                            <span id="dialTimeScrubberLabel" class="text-xs font-mono text-white w-12 text-right">13:30</span>
+                        </div>
+
+                        <!-- SVG Dial Container -->
+                        <div class="relative w-full max-w-[480px] aspect-square flex items-center justify-center my-2">
+                            <svg id="dialSvg" class="w-full h-full glow-dial select-none" viewBox="0 0 600 600"></svg>
+
+                            <!-- Inside Circle Metrics Overlay -->
+                            <div id="dialCenterHub" class="absolute w-[210px] h-[210px] rounded-full bg-slate-950/95 border border-slate-700/80 shadow-inner flex flex-col items-center justify-center text-center p-4 backdrop-blur-md pointer-events-auto transition hover:scale-[1.02]">
+                                <span class="text-[10px] uppercase font-bold tracking-wider text-indigo-400 flex items-center gap-1">
+                                    <span class="w-1.5 h-1.5 rounded-full bg-indigo-400 animate-ping"></span>
+                                    Current Shift State
+                                </span>
+                                <div id="centerTimeDisplay" class="font-mono text-2xl font-extrabold text-white my-0.5">00:00</div>
+                                <div class="w-full h-[1px] bg-slate-800 my-1.5"></div>
+                                <div class="grid grid-cols-2 gap-2 w-full text-center">
+                                    <div>
+                                        <span class="text-[9px] uppercase tracking-wider text-slate-400 block">Active Staff</span>
+                                        <span id="centerActiveCount" class="text-sm font-bold text-emerald-400">0 / 0</span>
+                                    </div>
+                                    <div>
+                                        <span class="text-[9px] uppercase tracking-wider text-slate-400 block">Est. Hr Cost</span>
+                                        <span id="centerHourlyCost" class="text-sm font-bold text-amber-300">$0/h</span>
+                                    </div>
+                                </div>
+                                <div class="mt-2 text-[10px] text-slate-400 font-mono flex items-center justify-center gap-1">
+                                    <i class="fa-solid fa-shield-halved text-emerald-400"></i>
+                                    <span id="centerStatusSummary">No scheduled coverage</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Dial Legend -->
+                        <div class="w-full flex flex-wrap items-center justify-center gap-2 mt-2 pt-3 border-t border-slate-800 text-[11px]" id="dialLegend"></div>
+                    </div>
+
+                    <!-- Right Side: Live Clock-In Verifier & Differential Guide (Col 5) -->
+                    <div class="lg:col-span-5 flex flex-col gap-5">
+                        <div class="bg-slate-900/70 border border-slate-800 rounded-3xl p-5 shadow-xl">
+                            <div class="flex items-center justify-between mb-4">
+                                <div class="flex items-center gap-2">
+                                    <span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
+                                    <h3 class="font-bold text-sm text-white">Live Clock-In Verification</h3>
+                                </div>
+                                <span class="text-[11px] text-slate-400 font-mono" id="currentSlotLabel">Current Window</span>
+                            </div>
+                            <div id="clockInVerificationList" class="space-y-3 max-h-[360px] overflow-y-auto pr-1 custom-scrollbar"></div>
+                        </div>
+
+                        <div class="bg-slate-900/70 border border-slate-800 rounded-3xl p-5 shadow-xl">
+                            <div class="flex items-center justify-between mb-3">
+                                <h3 class="font-bold text-sm text-white flex items-center gap-2">
+                                    <i class="fa-solid fa-wand-magic-sparkles text-indigo-400"></i>
+                                    <span>Hourly Bonus Rules & Differential</span>
+                                </h3>
+                                <button onclick="openBonusSettingsModal()" class="text-xs text-indigo-400 hover:text-indigo-300 font-medium">Edit Rules</button>
+                            </div>
+                            <div class="space-y-2 text-xs">
+                                <div class="p-2.5 rounded-xl bg-slate-950/70 border border-slate-800 flex items-center justify-between">
+                                    <div class="flex items-center gap-2">
+                                        <span class="px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-300 font-mono text-[10px]">00:00 - 06:00</span>
+                                        <span class="text-slate-300 font-medium">Night Owl Differential</span>
+                                    </div>
+                                    <span id="labelNightBonus" class="font-mono text-emerald-400 font-bold">+$4.00/hr</span>
+                                </div>
+                                <div class="p-2.5 rounded-xl bg-slate-950/70 border border-slate-800 flex items-center justify-between">
+                                    <div class="flex items-center gap-2">
+                                        <span class="px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-300 font-mono text-[10px]">18:00 - 22:00</span>
+                                        <span class="text-slate-300 font-medium">Peak Surge Bonus</span>
+                                    </div>
+                                    <span id="labelPeakBonus" class="font-mono text-emerald-400 font-bold">+$2.50/hr</span>
+                                </div>
+                                <div class="p-2.5 rounded-xl bg-slate-950/70 border border-slate-800 flex items-center justify-between">
+                                    <div class="flex items-center gap-2">
+                                        <span class="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 font-mono text-[10px]">All Shifts</span>
+                                        <span class="text-slate-300 font-medium">Discord Prompt On-Time Bonus</span>
+                                    </div>
+                                    <span id="labelPunctualBonus" class="font-mono text-emerald-400 font-bold">+$5.00 flat</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
             <!-- TAB 2: Discord Ingestion Hub -->
             <div id="tab-discord-hub" class="tab-content flex flex-col gap-6">
                 <h2 class="text-2xl font-bold flex items-center gap-2"><i class="fa-brands fa-discord text-[#5865F2]"></i> Discord Ingestion Hub</h2>
@@ -334,13 +530,25 @@
                             </select>
                             <button onclick="openChannelsModal()" class="bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 px-2 py-1 rounded transition-colors text-xs" title="Edit Channels"><i class="fa-solid fa-pen"></i> Edit</button>
                         </div>
-                        <textarea id="ingest-textarea" class="w-full h-64 bg-slate-900 border border-slate-700 rounded-lg p-4 text-sm text-slate-300 font-mono focus:outline-none focus:border-indigo-500 resize-y transition-colors" placeholder="Paste raw Discord logs here..."></textarea>
-                        <div class="flex justify-between items-center">
+                        <textarea id="ingest-textarea" class="w-full h-64 bg-slate-900 border border-slate-700 rounded-lg p-4 text-sm text-slate-300 font-mono focus:outline-none focus:border-indigo-500 resize-y transition-colors" placeholder="Paste raw Discord duty logs OR bot commands (!clockin @user, !clockout @user, !bonus @user 25 reason)..."></textarea>
+                        <div class="flex flex-wrap justify-between items-center gap-2">
                             <div class="flex gap-2">
                                 <button onclick="ingestLogs()" class="bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-2 rounded shadow-lg shadow-indigo-600/20 transition-colors font-medium flex items-center gap-2"><i class="fa-solid fa-upload"></i> Ingest All Logs</button>
                                 <button onclick="clearIngest()" class="bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 px-4 py-2 rounded transition-colors text-sm font-medium">Clear</button>
                             </div>
-                            <button onclick="loadSampleBatch()" class="text-xs text-slate-400 hover:text-indigo-400 underline transition-colors"><i class="fa-solid fa-flask"></i> Load Provided Sample Batch</button>
+                            <div class="flex items-center gap-4">
+                                <button onclick="insertSampleDiscordBotCommands()" class="text-xs text-cyan-400 hover:text-cyan-300 underline transition-colors"><i class="fa-solid fa-terminal"></i> Load Bot Commands Sample</button>
+                                <button onclick="loadSampleBatch()" class="text-xs text-slate-400 hover:text-indigo-400 underline transition-colors"><i class="fa-solid fa-flask"></i> Load Provided Sample Batch</button>
+                            </div>
+                        </div>
+                        <div class="bg-slate-900/60 border border-slate-800 rounded-lg p-3 text-xs text-slate-400 space-y-1">
+                            <div class="font-semibold text-slate-300 flex items-center gap-1.5"><i class="fa-solid fa-circle-info text-indigo-400"></i> Also Supports Live Bot Commands:</div>
+                            <div class="flex flex-wrap gap-x-4 gap-y-1 font-mono text-[11px]">
+                                <span><b class="text-emerald-400">!clockin @tag [HH:MM]</b></span>
+                                <span><b class="text-amber-400">!clockout @tag [HH:MM]</b></span>
+                                <span><b class="text-cyan-400">!bonus @tag [amount] [reason]</b></span>
+                                <span><b class="text-slate-300">@tag clocked in/out</b></span>
+                            </div>
                         </div>
                     </div>
 
@@ -366,6 +574,10 @@
                                     <span class="text-sm text-slate-400">Duplicates Skipped</span>
                                     <span id="summary-duplicate" class="font-mono text-slate-500 font-bold">0</span>
                                 </div>
+                                <div class="flex justify-between items-center">
+                                    <span class="text-sm text-slate-400">Bot Actions Synced</span>
+                                    <span id="summary-bot-actions" class="font-mono text-cyan-400 font-bold">0</span>
+                                </div>
                                 <div class="flex justify-between items-center border-t border-slate-700 pt-2 mt-1">
                                     <span class="text-sm text-slate-400">Total Hours Added</span>
                                     <span id="summary-hours" class="font-mono text-amber-400 font-bold">0.0</span>
@@ -373,10 +585,21 @@
                             </div>
                         </div>
 
+                        <!-- Parsed Bot Events Stream -->
+                        <div class="glass-panel p-4 flex flex-col gap-3">
+                            <div class="flex items-center justify-between border-b border-slate-700 pb-2">
+                                <h3 class="text-sm font-semibold text-slate-300">Parsed Bot Actions</h3>
+                                <span id="parsedEventsCount" class="text-[11px] bg-slate-800 px-2 py-0.5 rounded-full text-slate-400 font-mono">0 events</span>
+                            </div>
+                            <div id="parsedEventsContainer" class="space-y-2 max-h-48 overflow-y-auto pr-1 custom-scrollbar text-xs">
+                                <p class="text-slate-500 italic text-center py-4">No bot commands parsed yet.</p>
+                            </div>
+                        </div>
+
                         <!-- Channel Config -->
                         <div class="glass-panel p-4 flex-1">
                             <h3 class="text-sm font-semibold text-slate-300 mb-4 border-b border-slate-700 pb-2">Mapped Channels</h3>
-                            <ul id="channel-list" class="flex flex-col gap-2 text-xs text-slate-400 overflow-y-auto max-h-48 pr-1">
+                            <ul id="channel-list" class="flex flex-col gap-2 text-xs text-slate-400 overflow-y-auto max-h-40 pr-1">
                                 <!-- Populated dynamically -->
                             </ul>
                         </div>
@@ -385,19 +608,29 @@
             </div>
 
             <!-- TAB 3: Paramedic Roster -->
-            <div id="tab-roster" class="tab-content flex flex-col gap-6">
-                <div class="flex justify-between items-center mb-2">
-                    <h2 class="text-2xl font-bold flex items-center gap-2"><i class="fa-solid fa-users text-emerald-400"></i> Paramedic Directory</h2>
-                    <div class="flex gap-4">
+            <div id="tab-roster" class="tab-content flex-col gap-6">
+                <div class="flex flex-col lg:flex-row lg:justify-between lg:items-center gap-4 mb-2">
+                    <div>
+                        <h2 class="text-2xl font-bold flex items-center gap-2"><i class="fa-solid fa-users text-emerald-400"></i> Paramedic Directory & 24H Schedule</h2>
+                        <p class="text-xs text-slate-400 mt-0.5">Manage personnel, hourly rates, 24H dial coverage slots, and line colors.</p>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-3">
                         <div class="relative">
                             <i class="fa-solid fa-search absolute left-3 top-2.5 text-slate-400 text-sm"></i>
-                            <input type="text" id="roster-search" placeholder="Search roster..." class="bg-slate-800 border border-slate-700 rounded-lg pl-9 pr-3 py-1.5 text-sm text-white focus:outline-none focus:border-emerald-500 transition-colors w-64">
+                            <input type="text" id="roster-search" placeholder="Search roster..." class="bg-slate-800 border border-slate-700 rounded-lg pl-9 pr-3 py-1.5 text-sm text-white focus:outline-none focus:border-emerald-500 transition-colors w-56">
                         </div>
+                        <div class="flex p-1 bg-slate-900 border border-slate-700 rounded-lg">
+                            <button onclick="switchRosterView('table')" id="btn-roster-table" class="px-3 py-1 text-xs font-medium rounded bg-indigo-600 text-white transition-colors">Table</button>
+                            <button onclick="switchRosterView('cards')" id="btn-roster-cards" class="px-3 py-1 text-xs font-medium rounded text-slate-400 hover:text-white transition-colors">24H Cards</button>
+                        </div>
+                        <button onclick="loadChronoSamplePresets()" class="bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 px-3 py-1.5 rounded text-xs font-medium transition-colors" title="Add sample 24H scheduled presets">
+                            <i class="fa-solid fa-clock mr-1 text-cyan-400"></i> Load 24H Presets
+                        </button>
                         <button onclick="openRosterModal()" class="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-1.5 rounded shadow-lg shadow-emerald-600/20 transition-colors text-sm font-medium"><i class="fa-solid fa-plus mr-1"></i> Add Paramedic</button>
                     </div>
                 </div>
                 
-                <div class="glass-panel overflow-hidden border border-slate-700/50">
+                <div id="roster-view-table" class="glass-panel overflow-hidden border border-slate-700/50">
                     <div class="overflow-x-auto">
                         <table class="w-full text-left text-sm text-slate-300">
                             <thead class="bg-slate-800/50 text-xs uppercase font-semibold text-slate-400 border-b border-slate-700/50">
@@ -406,6 +639,8 @@
                                     <th class="px-4 py-3">Employee Name</th>
                                     <th class="px-4 py-3">Rank Prefix</th>
                                     <th class="px-4 py-3">Discord Tag</th>
+                                    <th class="px-4 py-3">24H Shift</th>
+                                    <th class="px-4 py-3 text-right">Rate</th>
                                     <th class="px-4 py-3 text-center">Multiplier</th>
                                     <th class="px-4 py-3 text-center">Status</th>
                                     <th class="px-4 py-3 text-right">Actions</th>
@@ -416,6 +651,11 @@
                             </tbody>
                         </table>
                     </div>
+                </div>
+
+                <!-- ChronoRoster 24H Cards Grid -->
+                <div id="roster-view-cards" class="hidden grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+                    <!-- Populated dynamically -->
                 </div>
             </div>
 
@@ -452,12 +692,23 @@
             </div>
 
             <!-- TAB Payouts -->
-            <div id="tab-payouts" class="tab-content flex flex-col gap-6">
-                <div class="flex items-center justify-between">
-                    <h2 class="text-2xl font-bold flex items-center gap-2"><i class="fa-solid fa-money-bill-wave text-emerald-400"></i> Bonus Payouts</h2>
-                    <div class="bg-slate-800 border border-slate-700 rounded-lg px-4 py-2">
-                        <span class="text-slate-400 text-sm">Total Payouts: </span>
-                        <span id="payouts-total-term" class="text-xl font-bold text-emerald-400">$0</span>
+            <div id="tab-payouts" class="tab-content flex-col gap-6">
+                <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                    <div>
+                        <h2 class="text-2xl font-bold flex items-center gap-2"><i class="fa-solid fa-money-bill-wave text-emerald-400"></i> Payouts & Bonuses Ledger</h2>
+                        <p class="text-xs text-slate-400 mt-1">Combined Discord rota log payouts, 24H scheduled differentials, punctual bonuses, and manual grants.</p>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-3">
+                        <div class="bg-slate-800 border border-slate-700 rounded-lg px-4 py-2">
+                            <span class="text-slate-400 text-sm">Total Ledger Payout: </span>
+                            <span id="payouts-total-term" class="text-xl font-bold text-emerald-400 font-mono">$0</span>
+                        </div>
+                        <button onclick="openManualBonusModal()" class="px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold flex items-center gap-1.5 transition-colors">
+                            <i class="fa-solid fa-gift text-emerald-400"></i> Grant Bonus
+                        </button>
+                        <button onclick="exportPayoutSummary()" class="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs transition-colors flex items-center gap-1.5 shadow-lg shadow-indigo-600/20">
+                            <i class="fa-solid fa-download"></i> Export CSV
+                        </button>
                     </div>
                 </div>
 
@@ -466,10 +717,13 @@
                         <table class="w-full text-left text-sm whitespace-nowrap">
                             <thead class="bg-slate-800/50 text-xs uppercase font-semibold text-slate-400 border-b border-slate-700/50">
                                 <tr>
-                                    <th class="px-4 py-3">Badge</th>
-                                    <th class="px-4 py-3">Name</th>
-                                    <th class="px-4 py-3 text-right">Duty Hours</th>
-                                    <th class="px-4 py-3 text-right">Calculated Bonus</th>
+                                    <th class="px-4 py-3">Badge / Member</th>
+                                    <th class="px-4 py-3">24H Shift & Status</th>
+                                    <th class="px-4 py-3 text-right">Discord Hrs</th>
+                                    <th class="px-4 py-3 text-right">Discord Log Pay</th>
+                                    <th class="px-4 py-3 text-right">24H Base + Diff</th>
+                                    <th class="px-4 py-3 text-right">Grants / Punctual</th>
+                                    <th class="px-4 py-3 text-right">Total Payout</th>
                                     <th class="px-4 py-3 text-center">Payment Status</th>
                                     <th class="px-4 py-3 text-right">Actions</th>
                                 </tr>
@@ -660,25 +914,27 @@
 
     <!-- Roster Modal -->
     <div id="modal-roster" class="fixed inset-0 z-50 hidden bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-        <div class="glass-panel w-full max-w-md overflow-hidden flex flex-col">
+        <div class="glass-panel w-full max-w-lg overflow-hidden flex flex-col max-h-[90vh]">
             <div class="px-6 py-4 border-b border-slate-700/50 flex justify-between items-center bg-slate-800/30">
                 <h3 id="roster-modal-title" class="text-lg font-bold text-white"><i class="fa-solid fa-user-plus text-emerald-400 mr-2"></i> Add Paramedic</h3>
                 <button onclick="closeModal('modal-roster')" class="text-slate-400 hover:text-white transition-colors"><i class="fa-solid fa-times"></i></button>
             </div>
-            <div class="p-6 flex flex-col gap-4 text-sm">
+            <div class="p-6 flex flex-col gap-4 text-sm overflow-y-auto custom-scrollbar">
                 <input type="hidden" id="roster-id">
-                <div>
-                    <label class="block text-slate-400 text-xs mb-1">Badge ID</label>
-                    <input type="text" id="roster-badge" class="w-full bg-slate-900 border border-slate-700 rounded px-3 py-2 text-white focus:border-emerald-500 outline-none" placeholder="e.g. 181707">
-                </div>
-                <div>
-                    <label class="block text-slate-400 text-xs mb-1">Employee Name</label>
-                    <input type="text" id="roster-name" class="w-full bg-slate-900 border border-slate-700 rounded px-3 py-2 text-white focus:border-emerald-500 outline-none" placeholder="e.g. Patel Cartel">
+                <div class="grid grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-slate-400 text-xs mb-1">Badge ID</label>
+                        <input type="text" id="roster-badge" class="w-full bg-slate-900 border border-slate-700 rounded px-3 py-2 text-white focus:border-emerald-500 outline-none" placeholder="e.g. 181707">
+                    </div>
+                    <div>
+                        <label class="block text-slate-400 text-xs mb-1">Employee Name</label>
+                        <input type="text" id="roster-name" class="w-full bg-slate-900 border border-slate-700 rounded px-3 py-2 text-white focus:border-emerald-500 outline-none" placeholder="e.g. Patel Cartel">
+                    </div>
                 </div>
                 <div class="grid grid-cols-2 gap-4">
                     <div>
-                        <label class="block text-slate-400 text-xs mb-1">Rank Prefix</label>
-                        <input type="text" id="roster-rank" class="w-full bg-slate-900 border border-slate-700 rounded px-3 py-2 text-white focus:border-emerald-500 outline-none" placeholder="e.g. Trainee">
+                        <label class="block text-slate-400 text-xs mb-1">Rank / Role</label>
+                        <input type="text" id="roster-rank" class="w-full bg-slate-900 border border-slate-700 rounded px-3 py-2 text-white focus:border-emerald-500 outline-none" placeholder="e.g. Trainee / Night Lead">
                     </div>
                     <div>
                         <label class="block text-slate-400 text-xs mb-1">Discord Tag</label>
@@ -699,11 +955,101 @@
                         </select>
                     </div>
                 </div>
+
+                <!-- ChronoRoster 24H Schedule Section -->
+                <div class="border-t border-slate-700/60 pt-4 space-y-3">
+                    <div class="flex items-center justify-between">
+                        <label class="flex items-center gap-2 text-xs font-semibold text-indigo-300 cursor-pointer">
+                            <input type="checkbox" id="roster-schedule-enabled" checked class="w-4 h-4 accent-indigo-500 cursor-pointer">
+                            <span>Schedule on 24H ChronoRoster Dial</span>
+                        </label>
+                    </div>
+                    <div class="grid grid-cols-2 gap-4">
+                        <div>
+                            <label class="block text-slate-400 text-xs mb-1">24H Base Rate ($/hr)</label>
+                            <input type="number" step="0.25" id="roster-hourly-rate" value="22.00" class="w-full bg-slate-900 border border-slate-700 rounded px-3 py-2 text-white font-mono focus:border-indigo-500 outline-none">
+                        </div>
+                        <div>
+                            <label class="block text-slate-400 text-xs mb-1">Dial Line Color</label>
+                            <div class="flex items-center gap-2">
+                                <input type="color" id="roster-color" value="#6366f1" class="w-9 h-9 rounded bg-transparent cursor-pointer border border-slate-700">
+                                <input type="text" id="roster-color-text" value="#6366f1" class="w-full bg-slate-900 border border-slate-700 rounded px-3 py-2 text-white font-mono text-xs focus:border-indigo-500 outline-none">
+                            </div>
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-2 gap-4">
+                        <div>
+                            <label class="block text-slate-400 text-xs mb-1">Shift Start (24H: 00-23)</label>
+                            <select id="roster-start-hour" class="w-full bg-slate-900 border border-slate-700 rounded px-3 py-2 text-white font-mono focus:border-indigo-500 outline-none"></select>
+                        </div>
+                        <div>
+                            <label class="block text-slate-400 text-xs mb-1">Shift End (24H: 01-24)</label>
+                            <select id="roster-end-hour" class="w-full bg-slate-900 border border-slate-700 rounded px-3 py-2 text-white font-mono focus:border-indigo-500 outline-none"></select>
+                        </div>
+                    </div>
+                    <p class="text-[11px] text-slate-400">Supports midnight wrap (e.g. 20:00 to 04:00).</p>
+                </div>
             </div>
             <div class="px-6 py-4 border-t border-slate-700/50 bg-slate-800/30 flex justify-end gap-3">
                 <button onclick="closeModal('modal-roster')" class="px-4 py-2 text-sm text-slate-300 hover:text-white transition-colors">Cancel</button>
                 <button onclick="saveRoster()" class="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded shadow-lg shadow-emerald-600/20 text-sm font-medium transition-colors">Save Employee</button>
             </div>
+        </div>
+    </div>
+
+    <!-- Grant Additional Bonus Modal -->
+    <div id="modal-bonus-grant" class="fixed inset-0 z-50 hidden bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="glass-panel w-full max-w-sm overflow-hidden flex flex-col">
+            <div class="px-6 py-4 border-b border-slate-700/50 flex justify-between items-center bg-slate-800/30">
+                <h3 class="text-base font-bold text-white flex items-center gap-2"><i class="fa-solid fa-gift text-emerald-400"></i> Grant Additional Bonus</h3>
+                <button onclick="closeModal('modal-bonus-grant')" class="text-slate-400 hover:text-white"><i class="fa-solid fa-times"></i></button>
+            </div>
+            <form id="bonusGrantForm" onsubmit="handleSaveBonusGrant(event)" class="p-6 space-y-4 text-xs">
+                <div>
+                    <label class="block text-slate-400 mb-1">Select Roster Member</label>
+                    <select id="bonusMemberSelect" required class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-slate-200"></select>
+                </div>
+                <div>
+                    <label class="block text-slate-400 mb-1">Bonus Amount ($ USD)</label>
+                    <input type="number" step="1" min="1" id="bonusGrantAmount" required value="25" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-slate-200 font-mono">
+                </div>
+                <div>
+                    <label class="block text-slate-400 mb-1">Reason / Note</label>
+                    <input type="text" id="bonusGrantReason" required placeholder="e.g. Server Incident Resolution Lead" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-slate-200">
+                </div>
+                <div class="flex justify-end gap-2 pt-2">
+                    <button type="button" onclick="closeModal('modal-bonus-grant')" class="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300">Cancel</button>
+                    <button type="submit" class="px-5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 font-semibold text-white">Apply Bonus</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Hourly Differential Settings Modal -->
+    <div id="modal-bonus-settings" class="fixed inset-0 z-50 hidden bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="glass-panel w-full max-w-sm overflow-hidden flex flex-col">
+            <div class="px-6 py-4 border-b border-slate-700/50 flex justify-between items-center bg-slate-800/30">
+                <h3 class="text-base font-bold text-white"><i class="fa-solid fa-sliders text-indigo-400 mr-2"></i> Configure Hourly Bonus Rules</h3>
+                <button onclick="closeModal('modal-bonus-settings')" class="text-slate-400 hover:text-white"><i class="fa-solid fa-times"></i></button>
+            </div>
+            <form onsubmit="handleSaveBonusRules(event)" class="p-6 space-y-4 text-xs">
+                <div>
+                    <label class="block text-slate-400 mb-1">Night Owl Differential (00:00 - 06:00) $/hr</label>
+                    <input type="number" step="0.5" id="cfgNightBonus" value="4.00" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-slate-200 font-mono">
+                </div>
+                <div>
+                    <label class="block text-slate-400 mb-1">Peak Shift Differential (18:00 - 22:00) $/hr</label>
+                    <input type="number" step="0.5" id="cfgPeakBonus" value="2.50" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-slate-200 font-mono">
+                </div>
+                <div>
+                    <label class="block text-slate-400 mb-1">Punctual Clock-In Flat Bonus ($)</label>
+                    <input type="number" step="1" id="cfgPunctualBonus" value="5.00" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-slate-200 font-mono">
+                </div>
+                <div class="flex justify-end gap-2 pt-2">
+                    <button type="button" onclick="closeModal('modal-bonus-settings')" class="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300">Cancel</button>
+                    <button type="submit" class="px-5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 font-semibold text-white">Save Rules</button>
+                </div>
+            </form>
         </div>
     </div>
 

@@ -22,6 +22,12 @@
                 fto: { day1: 45000, day2: 35000 }
             },
 
+            chronoBonusRules: {
+                nightBonus: 4.00,
+                peakBonus: 2.50,
+                punctualBonus: 5.00
+            },
+
             flaggedLogs: [],
             discordLogs: [],
             roster: [],
@@ -29,6 +35,68 @@
             hcBonusData: [],
             payouts: {}
         };
+
+        const CHRONO_COLOR_PALETTE = ['#6366f1', '#06b6d4', '#10b981', '#f59e0b', '#ec4899', '#8b5cf6', '#14b8a6', '#f43f5e'];
+        const CHRONO_PRESET_MEMBERS = [
+            {
+                id: 'chr-1', badge: 'CHR-001', name: 'Alex Rivera', rank: 'Night Watch Lead', discord: '@alex_ops',
+                multiplier: 1.0, status: 'Active', hourlyRate: 24, startHour: 0, endHour: 8, color: '#6366f1',
+                scheduleEnabled: true, clockedIn: true, clockInTime: '00:02', clockOutTime: null,
+                additionalBonuses: [{ amount: 15, reason: 'Night Critical Ticket Lead' }]
+            },
+            {
+                id: 'chr-2', badge: 'CHR-002', name: 'Sarah Chen', rank: 'Morning Operations', discord: '@schen_mod',
+                multiplier: 1.0, status: 'Active', hourlyRate: 22, startHour: 6, endHour: 14, color: '#06b6d4',
+                scheduleEnabled: true, clockedIn: true, clockInTime: '06:00', clockOutTime: null,
+                additionalBonuses: []
+            },
+            {
+                id: 'chr-3', badge: 'CHR-003', name: 'Marcus Vance', rank: 'Peak Hour Manager', discord: '@marcus_v',
+                multiplier: 1.0, status: 'Active', hourlyRate: 25, startHour: 12, endHour: 20, color: '#10b981',
+                scheduleEnabled: true, clockedIn: false, clockInTime: null, clockOutTime: null,
+                additionalBonuses: [{ amount: 20, reason: 'Discord Launch Sprint' }]
+            },
+            {
+                id: 'chr-4', badge: 'CHR-004', name: 'Elena Rostova', rank: 'Evening Specialist', discord: '@elena_r',
+                multiplier: 1.0, status: 'Active', hourlyRate: 22, startHour: 18, endHour: 24, color: '#f59e0b',
+                scheduleEnabled: true, clockedIn: false, clockInTime: null, clockOutTime: null,
+                additionalBonuses: []
+            },
+            {
+                id: 'chr-5', badge: 'CHR-005', name: 'Jordan Bell', rank: 'Midnight Coverage', discord: '@jordan_b',
+                multiplier: 1.0, status: 'Active', hourlyRate: 23, startHour: 20, endHour: 4, color: '#ec4899',
+                scheduleEnabled: true, clockedIn: false, clockInTime: null, clockOutTime: null,
+                additionalBonuses: []
+            }
+        ];
+
+        function normalizeRosterMember(member, idx = 0) {
+            if (!member || typeof member !== 'object') return member;
+            if (!member.color) member.color = CHRONO_COLOR_PALETTE[idx % CHRONO_COLOR_PALETTE.length];
+            if (typeof member.hourlyRate !== 'number' || isNaN(member.hourlyRate)) member.hourlyRate = 22;
+            const hasHours = member.startHour !== undefined && member.startHour !== null && member.endHour !== undefined && member.endHour !== null;
+            if (member.scheduleEnabled === undefined) member.scheduleEnabled = hasHours;
+            if (!hasHours) {
+                member.startHour = 8;
+                member.endHour = 16;
+            }
+            if (typeof member.clockedIn !== 'boolean') member.clockedIn = false;
+            if (member.clockInTime === undefined) member.clockInTime = null;
+            if (member.clockOutTime === undefined) member.clockOutTime = null;
+            if (!Array.isArray(member.additionalBonuses)) member.additionalBonuses = [];
+            return member;
+        }
+
+        function ensureRosterNormalized() {
+            if (!Array.isArray(appState.roster)) appState.roster = [];
+            appState.roster.forEach((m, idx) => normalizeRosterMember(m, idx));
+            appState.chronoBonusRules = {
+                nightBonus: 4.00,
+                peakBonus: 2.50,
+                punctualBonus: 5.00,
+                ...(appState.chronoBonusRules || {})
+            };
+        }
         const ENCRYPTION_KEY = 'ems_local_app_key_2026';
         const firebaseConfig = {
             apiKey: "AIzaSyBVqUi_sDrON93CYohOSUP5V7O8mii7ZIs",
@@ -210,6 +278,7 @@
                 showToast("Error loading cloud data.", "error");
             }
             
+            ensureRosterNormalized();
             setupLockListener();
         }
 
@@ -242,8 +311,14 @@
                         button[onclick*="edit"], 
                         button[onclick*="resetAppData"], 
                         button[onclick*="togglePaymentStatus"], 
+                        button[onclick*="toggleMemberClockIn"],
+                        button[onclick*="openManualBonusModal"],
+                        button[onclick*="openBonusForMember"],
+                        button[onclick*="openBonusSettingsModal"],
+                        button[onclick*="loadChronoSamplePresets"],
                         button[onclick*="approve"], 
                         button[onclick*="openFlaggedModal"],
+                        button[onclick*="openRosterModal"],
                         button[onclick*="openModal('modal-roster')"],
                         #nav-roster, 
                         #nav-hcbonus, 
@@ -430,9 +505,11 @@
         function openHCModal() { openModal('modal-hcbonus'); }
         function openFlaggedModal() { renderFlaggedLogs(); openModal('modal-flagged'); }
         function openRosterModal(id = null) {
+            populateHourDropdowns();
             if (id) {
                 const emp = appState.roster.find(r => r.id === id);
                 if(emp) {
+                    normalizeRosterMember(emp);
                     document.getElementById('roster-modal-title').innerHTML = `<i class="fa-solid fa-user-pen text-emerald-400 mr-2"></i> Edit Paramedic`;
                     document.getElementById('roster-id').value = emp.id;
                     document.getElementById('roster-badge').value = emp.badge;
@@ -441,6 +518,12 @@
                     document.getElementById('roster-discord').value = emp.discord;
                     document.getElementById('roster-multiplier').value = emp.multiplier;
                     document.getElementById('roster-status').value = emp.status;
+                    document.getElementById('roster-schedule-enabled').checked = !!emp.scheduleEnabled;
+                    document.getElementById('roster-hourly-rate').value = emp.hourlyRate ?? 22;
+                    document.getElementById('roster-color').value = emp.color || '#6366f1';
+                    document.getElementById('roster-color-text').value = emp.color || '#6366f1';
+                    document.getElementById('roster-start-hour').value = String(emp.startHour ?? 8);
+                    document.getElementById('roster-end-hour').value = String(emp.endHour ?? 16);
                 }
             } else {
                 document.getElementById('roster-modal-title').innerHTML = `<i class="fa-solid fa-user-plus text-emerald-400 mr-2"></i> Add Paramedic`;
@@ -451,6 +534,13 @@
                 document.getElementById('roster-discord').value = '';
                 document.getElementById('roster-multiplier').value = '1.0';
                 document.getElementById('roster-status').value = 'Active';
+                document.getElementById('roster-schedule-enabled').checked = true;
+                document.getElementById('roster-hourly-rate').value = '22.00';
+                const nextColor = CHRONO_COLOR_PALETTE[appState.roster.length % CHRONO_COLOR_PALETTE.length];
+                document.getElementById('roster-color').value = nextColor;
+                document.getElementById('roster-color-text').value = nextColor;
+                document.getElementById('roster-start-hour').value = '8';
+                document.getElementById('roster-end-hour').value = '16';
             }
             openModal('modal-roster');
         }
@@ -490,18 +580,92 @@
         }
 
         // Parser
+        function findRosterMemberByTagOrName(tagOrName) {
+            if (!tagOrName) return null;
+            const clean = tagOrName.trim().toLowerCase();
+            const withoutAt = clean.startsWith('@') ? clean.slice(1) : clean;
+            return appState.roster.find(m => {
+                const disc = (m.discord || '').trim().toLowerCase();
+                const discNoAt = disc.startsWith('@') ? disc.slice(1) : disc;
+                return (disc && (disc === clean || discNoAt === withoutAt)) ||
+                       (m.name && m.name.trim().toLowerCase() === withoutAt) ||
+                       (m.badge && m.badge.trim().toLowerCase() === withoutAt);
+            });
+        }
+
+        function parseChronoCommandLine(trimmed) {
+            const clockInMatch = trimmed.match(/(?:!clockin\s+)?(@\w+)\s+(?:has\s+)?clocked\s+in/i) ||
+                                 trimmed.match(/!clockin\s+(@?\w+)(?:\s+(\d{1,2}:\d{2}))?/i);
+            const clockOutMatch = trimmed.match(/(?:!clockout\s+)?(@\w+)\s+(?:has\s+)?clocked\s+out/i) ||
+                                  trimmed.match(/!clockout\s+(@?\w+)(?:\s+(\d{1,2}:\d{2}))?/i);
+            const bonusMatch = trimmed.match(/!bonus\s+(@?\w+)\s+\$?(\d+(?:\.\d+)?)\s*(.*)/i);
+
+            if (bonusMatch) {
+                const userTag = bonusMatch[1].toLowerCase();
+                const amount = parseFloat(bonusMatch[2]);
+                const reason = bonusMatch[3] ? bonusMatch[3].trim() : 'Discord Performance Bonus';
+                const member = findRosterMemberByTagOrName(userTag);
+                if (member && amount > 0) {
+                    normalizeRosterMember(member);
+                    member.additionalBonuses.push({ amount, reason, timestamp: new Date().toISOString() });
+                    return { matched: true, event: { type: 'bonus', tag: userTag, memberName: member.name, amount, reason, raw: trimmed } };
+                }
+                return { matched: true, event: null };
+            }
+            if (clockInMatch) {
+                const userTag = clockInMatch[1].toLowerCase();
+                const member = findRosterMemberByTagOrName(userTag);
+                if (member) {
+                    normalizeRosterMember(member);
+                    member.clockedIn = true;
+                    member.clockInTime = clockInMatch[2] || 'Verified via Discord';
+                    return { matched: true, event: { type: 'clockin', tag: userTag, memberName: member.name, time: member.clockInTime, raw: trimmed } };
+                }
+                return { matched: true, event: null };
+            }
+            if (clockOutMatch) {
+                const userTag = clockOutMatch[1].toLowerCase();
+                const member = findRosterMemberByTagOrName(userTag);
+                if (member) {
+                    normalizeRosterMember(member);
+                    member.clockedIn = false;
+                    member.clockOutTime = clockOutMatch[2] || 'Clocked out via Discord';
+                    return { matched: true, event: { type: 'clockout', tag: userTag, memberName: member.name, raw: trimmed } };
+                }
+                return { matched: true, event: null };
+            }
+            return { matched: false, event: null };
+        }
+
         function ingestLogs() {
             const rawText = document.getElementById('ingest-textarea').value;
             if(!rawText.trim()) { showToast('No text to ingest', 'warning'); return; }
             
-            // Intelligent Block Splitting
-            const lines = rawText.trim().split('\n').map(l => l.trim()).filter(l => l);
+            const allLines = rawText.trim().split('\n').map(l => l.trim()).filter(l => l);
+            const lines = [];
+            const botEvents = [];
+
+            allLines.forEach(line => {
+                const botRes = parseChronoCommandLine(line);
+                if (botRes.matched) {
+                    if (botRes.event) botEvents.push(botRes.event);
+                } else {
+                    lines.push(line);
+                }
+            });
+
+            if (botEvents.length > 0) {
+                chronoParsedEventsList = botEvents;
+                renderParsedBotEvents();
+                playBeep('bonus');
+            }
+
+            // Intelligent Block Splitting for standard Discord Duty Rota / Lab Logs
             const blocks = [];
             let currentBlock = [];
             
             for (let i = 0; i < lines.length; i++) {
                 const line = lines[i];
-                // A header line typically contains a dash separator and isn't a duty/task line
                 const lowerLine = line.toLowerCase();
                 const isDutyOrTask = lowerLine.startsWith('on duty') || 
                                      lowerLine.startsWith('off duty') || 
@@ -553,14 +717,23 @@
             document.getElementById('summary-success').innerText = successCount;
             document.getElementById('summary-flagged').innerText = flaggedCount;
             document.getElementById('summary-hours').innerText = totalHoursAdded.toFixed(1);
+            const botSummaryEl = document.getElementById('summary-bot-actions');
+            if (botSummaryEl) botSummaryEl.innerText = botEvents.length;
             
             let dupEl = document.getElementById('summary-duplicate');
             if (dupEl) dupEl.innerText = duplicateCount;
 
             document.getElementById('ingest-textarea').value = '';
-            showToast(`Ingested ${successCount} logs successfully. Skipped ${duplicateCount} duplicates.`, 'success');
+            if (botEvents.length > 0 && parsedCount === 0) {
+                showToast(`Processed ${botEvents.length} Discord bot actions!`, 'success');
+            } else {
+                showToast(`Ingested ${successCount} logs${botEvents.length ? ` & ${botEvents.length} bot actions` : ''}. Skipped ${duplicateCount} duplicates.`, 'success');
+            }
             
+            ensureRosterNormalized();
             recalculateEverything();
+            render24HourDial();
+            updateChronoDashboardMetrics();
             saveDiscordLogs();
             saveFlaggedLogs();
             saveData();
@@ -847,6 +1020,7 @@
 
         function renderCurrentTab() {
             if(appState.currentTab === 'dashboard') renderDashboard();
+            else if(appState.currentTab === 'chronoroster') renderChronoRosterTab();
             else if(appState.currentTab === 'discord-hub') renderIngestionHub();
             else if(appState.currentTab === 'roster') renderRoster();
             else if(appState.currentTab === 'hcbonus') renderHCBonus();
@@ -1064,53 +1238,193 @@
             saveFlaggedLogs();
         }
 
+        let currentRosterView = 'table';
+
+        function switchRosterView(view) {
+            currentRosterView = view;
+            const tableEl = document.getElementById('roster-view-table');
+            const cardsEl = document.getElementById('roster-view-cards');
+            const btnTable = document.getElementById('btn-roster-table');
+            const btnCards = document.getElementById('btn-roster-cards');
+            if (view === 'cards') {
+                if (tableEl) tableEl.classList.add('hidden');
+                if (cardsEl) cardsEl.classList.remove('hidden');
+                if (btnCards) btnCards.className = 'px-3 py-1 text-xs font-medium rounded bg-indigo-600 text-white transition-colors';
+                if (btnTable) btnTable.className = 'px-3 py-1 text-xs font-medium rounded text-slate-400 hover:text-white transition-colors';
+            } else {
+                if (cardsEl) cardsEl.classList.add('hidden');
+                if (tableEl) tableEl.classList.remove('hidden');
+                if (btnTable) btnTable.className = 'px-3 py-1 text-xs font-medium rounded bg-indigo-600 text-white transition-colors';
+                if (btnCards) btnCards.className = 'px-3 py-1 text-xs font-medium rounded text-slate-400 hover:text-white transition-colors';
+            }
+            renderRoster();
+        }
+
         function renderRoster() {
+            ensureRosterNormalized();
             const tbody = document.getElementById('roster-table-body');
-            const search = document.getElementById('roster-search').value.toLowerCase();
+            const search = (document.getElementById('roster-search')?.value || '').toLowerCase();
             
-            const filtered = appState.roster.filter(r => r.name.toLowerCase().includes(search) || r.badge.includes(search));
+            const filtered = appState.roster.filter(r =>
+                (r.name || '').toLowerCase().includes(search) ||
+                (r.badge || '').toLowerCase().includes(search) ||
+                (r.discord || '').toLowerCase().includes(search)
+            );
             
-            tbody.innerHTML = filtered.map(r => `
-                <tr class="hover:bg-slate-800/30 transition-colors">
-                    <td class="px-4 py-3 font-mono text-indigo-300">${r.badge}</td>
-                    <td class="px-4 py-3 font-bold text-white">${r.name}</td>
-                    <td class="px-4 py-3"><span class="bg-slate-800 px-2 py-0.5 rounded text-xs text-slate-300">${r.rank}</span></td>
-                    <td class="px-4 py-3 text-slate-400">${r.discord}</td>
-                    <td class="px-4 py-3 text-center text-amber-400 font-mono">${r.multiplier}x</td>
-                    <td class="px-4 py-3 text-center">
-                        <span class="px-2 py-0.5 rounded text-xs font-bold ${r.status === 'Active' ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30' : 'bg-slate-700 text-slate-400'}">${r.status}</span>
-                    </td>
-                    <td class="px-4 py-3 text-right">
-                        <button onclick="openEmployeeRecordsModal('${r.id}')" class="text-indigo-400 hover:text-indigo-300 mx-1" title="View Records"><i class="fa-solid fa-eye"></i></button>
-                        <button onclick="openRosterModal('${r.id}')" class="text-indigo-400 hover:text-indigo-300 mx-1" title="Edit Employee"><i class="fa-solid fa-pen-to-square"></i></button>
-                    </td>
-                </tr>
-            `).join('');
+            if (tbody) {
+                tbody.innerHTML = filtered.length === 0
+                    ? `<tr><td colspan="9" class="text-center py-6 text-slate-500 italic">No roster members found. Add a paramedic or load 24H presets.</td></tr>`
+                    : filtered.map(r => {
+                        const dur = r.scheduleEnabled ? getShiftDurationHours(r) : 0;
+                        const shiftBadge = r.scheduleEnabled
+                            ? `<span class="inline-flex items-center gap-1.5 font-mono text-xs bg-slate-900 border border-slate-700 px-2 py-0.5 rounded text-slate-200"><span class="w-2 h-2 rounded-full" style="background-color:${r.color}"></span>${String(r.startHour).padStart(2,'0')}:00-${String(r.endHour).padStart(2,'0')}:00 (${dur}h)</span>`
+                            : `<span class="text-xs text-slate-500 italic">Unscheduled</span>`;
+                        return `
+                            <tr class="hover:bg-slate-800/30 transition-colors">
+                                <td class="px-4 py-3 font-mono text-indigo-300">${r.badge}</td>
+                                <td class="px-4 py-3 font-bold text-white">${r.name}</td>
+                                <td class="px-4 py-3"><span class="bg-slate-800 px-2 py-0.5 rounded text-xs text-slate-300">${r.rank}</span></td>
+                                <td class="px-4 py-3 text-slate-400 font-mono text-xs">${r.discord || '-'}</td>
+                                <td class="px-4 py-3">${shiftBadge}</td>
+                                <td class="px-4 py-3 text-right font-mono text-emerald-400">$${Number(r.hourlyRate || 0).toFixed(2)}/h</td>
+                                <td class="px-4 py-3 text-center text-amber-400 font-mono">${r.multiplier}x</td>
+                                <td class="px-4 py-3 text-center">
+                                    <span class="px-2 py-0.5 rounded text-xs font-bold ${r.status === 'Active' ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30' : 'bg-slate-700 text-slate-400'}">${r.status}</span>
+                                </td>
+                                <td class="px-4 py-3 text-right whitespace-nowrap">
+                                    <button onclick="openEmployeeRecordsModal('${r.id}')" class="text-indigo-400 hover:text-indigo-300 mx-1" title="View Records"><i class="fa-solid fa-eye"></i></button>
+                                    <button onclick="openRosterModal('${r.id}')" class="text-indigo-400 hover:text-indigo-300 mx-1" title="Edit Employee"><i class="fa-solid fa-pen-to-square"></i></button>
+                                    <button onclick="deleteRosterMember('${r.id}')" class="text-rose-400 hover:text-rose-300 mx-1" title="Delete Employee"><i class="fa-solid fa-trash"></i></button>
+                                </td>
+                            </tr>
+                        `;
+                    }).join('');
+            }
+
+            renderRosterCards(filtered);
+        }
+
+        function renderRosterCards(filteredList = null) {
+            const grid = document.getElementById('roster-view-cards');
+            if (!grid) return;
+            const list = filteredList || appState.roster;
+            if (list.length === 0) {
+                grid.innerHTML = `<div class="col-span-full text-center py-10 text-slate-500 italic bg-slate-900/40 rounded-2xl border border-slate-800">No roster members match your filter.</div>`;
+                return;
+            }
+            grid.innerHTML = list.map(member => {
+                const duration = getShiftDurationHours(member);
+                const bonusHours = calculateBonusHours(member);
+                const addBonusesTotal = (member.additionalBonuses || []).reduce((a, b) => a + b.amount, 0);
+                return `
+                    <div class="bg-slate-900/70 border border-slate-800 rounded-2xl p-5 shadow-xl hover:border-slate-700 transition space-y-4">
+                        <div class="flex items-start justify-between">
+                            <div class="flex items-center gap-3">
+                                <div class="w-10 h-10 rounded-xl flex items-center justify-center font-bold text-white shadow-md" style="background-color: ${member.color}">
+                                    ${(member.name || '?').charAt(0).toUpperCase()}
+                                </div>
+                                <div>
+                                    <h4 class="font-bold text-sm text-white">${member.name}</h4>
+                                    <p class="text-xs text-indigo-400 font-mono">${member.discord || member.badge}</p>
+                                </div>
+                            </div>
+                            <div class="flex items-center gap-1">
+                                <button onclick="openEmployeeRecordsModal('${member.id}')" class="p-1.5 rounded-lg text-slate-400 hover:text-indigo-300 hover:bg-slate-800 transition" title="View Logs">
+                                    <i class="fa-solid fa-eye text-xs"></i>
+                                </button>
+                                <button onclick="openRosterModal('${member.id}')" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-200 hover:bg-slate-800 transition" title="Edit">
+                                    <i class="fa-solid fa-pen text-xs"></i>
+                                </button>
+                                <button onclick="deleteRosterMember('${member.id}')" class="p-1.5 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-slate-800 transition" title="Delete">
+                                    <i class="fa-solid fa-trash text-xs"></i>
+                                </button>
+                            </div>
+                        </div>
+                        <div class="grid grid-cols-2 gap-2 text-xs bg-slate-950/60 p-3 rounded-xl border border-slate-800">
+                            <div>
+                                <span class="text-slate-400 block text-[10px]">Rank / Role</span>
+                                <span class="font-semibold text-slate-200">${member.rank || 'Paramedic'}</span>
+                            </div>
+                            <div>
+                                <span class="text-slate-400 block text-[10px]">24H Base Rate</span>
+                                <span class="font-bold text-emerald-400 font-mono">$${Number(member.hourlyRate || 0).toFixed(2)}/hr</span>
+                            </div>
+                        </div>
+                        <div class="space-y-1.5">
+                            <div class="flex items-center justify-between text-xs">
+                                <span class="text-slate-400 font-medium">24H Scheduled Shift:</span>
+                                <span class="font-mono font-bold text-white bg-slate-800 px-2 py-0.5 rounded-md">
+                                    ${member.scheduleEnabled ? `${String(member.startHour).padStart(2,'0')}:00 → ${String(member.endHour).padStart(2,'0')}:00 (${duration}h)` : 'Not Scheduled'}
+                                </span>
+                            </div>
+                            <div class="w-full h-2.5 bg-slate-950 rounded-full overflow-hidden relative">
+                                ${member.scheduleEnabled ? generateMiniProgressBar(member) : ''}
+                            </div>
+                        </div>
+                        <div class="pt-2 border-t border-slate-800 flex items-center justify-between text-xs">
+                            <div class="flex items-center gap-1.5">
+                                <i class="fa-solid fa-sparkles text-amber-400"></i>
+                                <span class="text-slate-400 font-mono">${member.scheduleEnabled ? `${bonusHours.nightHours}h Night / ${bonusHours.peakHours}h Peak` : 'Log-only member'}</span>
+                            </div>
+                            <span class="text-xs font-mono font-bold text-emerald-400">+$${addBonusesTotal.toFixed(0)} grant</span>
+                        </div>
+                    </div>
+                `;
+            }).join('');
         }
 
         function saveRoster() {
             const id = document.getElementById('roster-id').value;
-            const badge = document.getElementById('roster-badge').value;
-            const name = document.getElementById('roster-name').value;
-            const rank = document.getElementById('roster-rank').value;
-            const discord = document.getElementById('roster-discord').value;
+            const badge = document.getElementById('roster-badge').value.trim();
+            const name = document.getElementById('roster-name').value.trim();
+            const rank = document.getElementById('roster-rank').value.trim();
+            const discord = document.getElementById('roster-discord').value.trim();
             const multiplier = parseFloat(document.getElementById('roster-multiplier').value) || 1.0;
             const status = document.getElementById('roster-status').value;
+            const scheduleEnabled = !!document.getElementById('roster-schedule-enabled').checked;
+            const hourlyRate = parseFloat(document.getElementById('roster-hourly-rate').value) || 22;
+            const color = document.getElementById('roster-color').value || '#6366f1';
+            const startHour = parseInt(document.getElementById('roster-start-hour').value, 10);
+            const endHour = parseInt(document.getElementById('roster-end-hour').value, 10);
 
             if(!badge || !name) { showToast('Badge and Name are required', 'error'); return; }
 
             if(id) {
                 const emp = appState.roster.find(r => r.id === id);
                 if(emp) {
-                    emp.badge = badge; emp.name = name; emp.rank = rank; emp.discord = discord; emp.multiplier = multiplier; emp.status = status;
+                    emp.badge = badge; emp.name = name; emp.rank = rank; emp.discord = discord;
+                    emp.multiplier = multiplier; emp.status = status;
+                    emp.scheduleEnabled = scheduleEnabled; emp.hourlyRate = hourlyRate;
+                    emp.color = color; emp.startHour = startHour; emp.endHour = endHour;
+                    normalizeRosterMember(emp);
                 }
             } else {
-                appState.roster.push({ id: badge, badge, name, rank, discord, multiplier, status });
+                const newEmp = normalizeRosterMember({
+                    id: badge || ('usr-' + Date.now()),
+                    badge, name, rank, discord, multiplier, status,
+                    scheduleEnabled, hourlyRate, color, startHour, endHour,
+                    clockedIn: false, clockInTime: null, clockOutTime: null, additionalBonuses: []
+                }, appState.roster.length);
+                appState.roster.push(newEmp);
             }
 
             closeModal('modal-roster');
             showToast('Paramedic saved successfully', 'success');
+            playBeep('success');
             recalculateEverything();
+            render24HourDial();
+            updateChronoDashboardMetrics();
+            saveData();
+        }
+
+        function deleteRosterMember(memberId) {
+            const idx = appState.roster.findIndex(r => r.id === memberId);
+            if (idx === -1) return;
+            const deleted = appState.roster.splice(idx, 1)[0];
+            showToast(`Removed ${deleted.name} from roster.`, 'info');
+            recalculateEverything();
+            render24HourDial();
+            updateChronoDashboardMetrics();
             saveData();
         }
 
@@ -1372,45 +1686,119 @@
         }
 
         /* ================= PAYOUTS ================= */
+        function computeMemberChronoBreakdown(member) {
+            const rules = appState.chronoBonusRules || { nightBonus: 4.0, peakBonus: 2.5, punctualBonus: 5.0 };
+            const scheduledHours = member.scheduleEnabled ? getShiftDurationHours(member) : 0;
+            const bonusHours = member.scheduleEnabled ? calculateBonusHours(member) : { nightHours: 0, peakHours: 0 };
+            const basePay = scheduledHours * (Number(member.hourlyRate) || 0);
+            const diffPay = (bonusHours.nightHours * rules.nightBonus) + (bonusHours.peakHours * rules.peakBonus);
+            const grantsPay = (member.additionalBonuses || []).reduce((acc, b) => acc + (Number(b.amount) || 0), 0);
+            const punctualPay = (member.clockedIn && member.scheduleEnabled) ? rules.punctualBonus : 0;
+            return {
+                scheduledHours,
+                bonusHours,
+                basePay,
+                diffPay,
+                grantsPay,
+                punctualPay,
+                chronoTotal: basePay + diffPay + grantsPay + punctualPay
+            };
+        }
+
         function renderPayouts() {
+            ensureRosterNormalized();
             const tbody = document.getElementById('payouts-table-body');
-            const empPayouts = {};
-            
-            Object.values(appState.hourlyData).forEach(d => {
-                const emp = appState.roster.find(r => r.id === d.empId);
-                const badge = emp ? emp.badge : d.empId;
-                const name = emp ? emp.name : 'Unknown';
-                
-                if(!empPayouts[badge]) {
-                    empPayouts[badge] = { name: name, badge: badge, totalHours: 0, totalPayout: 0 };
+            const empMap = {};
+
+            // Seed from roster members who have 24H schedule or grants
+            appState.roster.forEach(emp => {
+                const hasChrono = emp.scheduleEnabled || (emp.additionalBonuses && emp.additionalBonuses.length > 0) || emp.clockedIn;
+                if (hasChrono) {
+                    empMap[emp.id] = {
+                        empId: emp.id,
+                        badge: emp.badge || emp.id,
+                        name: emp.name || 'Unknown',
+                        emp,
+                        discordHours: 0,
+                        discordPay: 0
+                    };
                 }
-                empPayouts[badge].totalHours += d.dutyHrs;
-                empPayouts[badge].totalPayout += d.totalPayout;
             });
 
+            // Merge Discord log payouts from hourlyData
+            Object.values(appState.hourlyData).forEach(d => {
+                const emp = appState.roster.find(r => r.id === d.empId);
+                const key = emp ? emp.id : d.empId;
+                if (!empMap[key]) {
+                    empMap[key] = {
+                        empId: key,
+                        badge: emp ? emp.badge : d.empId,
+                        name: emp ? emp.name : 'Unknown',
+                        emp: emp || normalizeRosterMember({ id: key, badge: key, name: 'Unknown', scheduleEnabled: false }),
+                        discordHours: 0,
+                        discordPay: 0
+                    };
+                }
+                empMap[key].discordHours += d.dutyHrs;
+                empMap[key].discordPay += d.totalPayout;
+            });
+
+            const rows = Object.values(empMap).map(item => {
+                const chrono = computeMemberChronoBreakdown(item.emp);
+                const grandMemberTotal = item.discordPay + chrono.chronoTotal;
+                return { ...item, chrono, grandMemberTotal };
+            }).sort((a, b) => b.grandMemberTotal - a.grandMemberTotal);
 
             let html = '';
             let grandTotal = 0;
-            const sorted = Object.values(empPayouts).sort((a,b) => b.totalPayout - a.totalPayout);
-            
-            sorted.forEach(emp => {
-                grandTotal += emp.totalPayout;
-                const payoutKey = `${globalDateFrom}_${globalDateTo}_${emp.badge}`;
-                const isPaid = !!appState.payouts[payoutKey];
 
+            rows.forEach(row => {
+                grandTotal += row.grandMemberTotal;
+                const payoutKey = `${globalDateFrom}_${globalDateTo}_${row.badge}`;
+                const isPaid = !!appState.payouts[payoutKey];
+                const m = row.emp;
+                const c = row.chrono;
+
+                const shiftInfo = m.scheduleEnabled
+                    ? `<div class="font-mono text-xs text-slate-200">${String(m.startHour).padStart(2,'0')}:00 - ${String(m.endHour).padStart(2,'0')}:00 (${c.scheduledHours}h)</div>`
+                    : `<div class="text-xs text-slate-500 italic">No 24H slot</div>`;
+                const clockInfo = m.clockedIn
+                    ? `<span class="inline-flex items-center gap-1 text-[10px] text-emerald-400 font-semibold"><span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>Clocked In (${m.clockInTime || 'Active'})</span>`
+                    : `<span class="text-[10px] text-slate-500">Off Duty</span>`;
 
                 html += `
                     <tr class="hover:bg-slate-800/30 transition-colors">
-                        <td class="px-4 py-3 font-mono text-indigo-300">${emp.badge}</td>
-                        <td class="px-4 py-3 font-bold text-white">${emp.name}</td>
-                        <td class="px-4 py-3 text-right text-slate-300">${emp.totalHours.toFixed(1)}h</td>
-                        <td class="px-4 py-3 text-right font-mono text-emerald-400 font-bold">${emp.totalPayout.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 })}</td>
+                        <td class="px-4 py-3">
+                            <div class="flex items-center gap-2.5">
+                                <div class="w-1.5 h-8 rounded-full" style="background-color: ${m.color || '#6366f1'}"></div>
+                                <div>
+                                    <div class="font-bold text-white">${row.name}</div>
+                                    <div class="text-[11px] text-slate-400 font-mono">${row.badge}${m.discord ? ' • ' + m.discord : ''}</div>
+                                </div>
+                            </div>
+                        </td>
+                        <td class="px-4 py-3">
+                            ${shiftInfo}
+                            ${clockInfo}
+                        </td>
+                        <td class="px-4 py-3 text-right font-mono text-slate-300">${row.discordHours.toFixed(1)}h</td>
+                        <td class="px-4 py-3 text-right font-mono text-indigo-300">${row.discordPay.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 })}</td>
+                        <td class="px-4 py-3 text-right font-mono">
+                            <div class="text-slate-200">$${(c.basePay + c.diffPay).toFixed(2)}</div>
+                            <div class="text-[10px] text-amber-300">${c.diffPay > 0 ? `+$${c.diffPay.toFixed(2)} diff` : (m.scheduleEnabled ? `@ $${Number(m.hourlyRate).toFixed(0)}/h` : '-')}</div>
+                        </td>
+                        <td class="px-4 py-3 text-right font-mono">
+                            <div class="text-emerald-400 font-semibold">+$${(c.grantsPay + c.punctualPay).toFixed(2)}</div>
+                            <div class="text-[10px] text-slate-400">${(m.additionalBonuses || []).length} grant(s)${c.punctualPay > 0 ? ' + Punctual' : ''}</div>
+                        </td>
+                        <td class="px-4 py-3 text-right font-mono text-emerald-400 font-bold text-base">${row.grandMemberTotal.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 2 })}</td>
                         <td class="px-4 py-3 text-center">
                             <span class="px-2 py-1 rounded text-xs border ${isPaid ? 'bg-emerald-500/20 text-emerald-400 border-emerald-500/50' : 'bg-amber-500/20 text-amber-400 border-amber-500/50'}">
                                 ${isPaid ? '<i class="fa-solid fa-check mr-1"></i> Paid' : '<i class="fa-solid fa-clock mr-1"></i> Unpaid'}
                             </span>
                         </td>
-                        <td class="px-4 py-3 text-right">
+                        <td class="px-4 py-3 text-right whitespace-nowrap">
+                            <button onclick="openBonusForMember('${m.id}')" class="text-xs bg-slate-800 hover:bg-slate-700 border border-slate-700 text-emerald-300 px-2.5 py-1.5 rounded transition-colors mr-1" title="Grant Bonus">+ Bonus</button>
                             <button onclick="togglePaymentStatus('${payoutKey}')" class="text-xs bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 px-3 py-1.5 rounded transition-colors">
                                 ${isPaid ? 'Mark Unpaid' : 'Mark Paid'}
                             </button>
@@ -1419,12 +1807,12 @@
                 `;
             });
 
-            if(sorted.length === 0) {
-                html = '<tr><td colspan="6" class="text-center text-slate-500 py-8">No payout data available for this term.</td></tr>';
+            if(rows.length === 0) {
+                html = '<tr><td colspan="9" class="text-center text-slate-500 py-8">No payout data available for this term.</td></tr>';
             }
 
             tbody.innerHTML = html;
-            document.getElementById('payouts-total-term').innerText = grandTotal.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
+            document.getElementById('payouts-total-term').innerText = grandTotal.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 2 });
         }
 
         function togglePaymentStatus(key) {
@@ -1965,8 +2353,14 @@
                             button[onclick*="edit"], 
                             button[onclick*="resetAppData"], 
                             button[onclick*="togglePaymentStatus"], 
+                            button[onclick*="toggleMemberClockIn"],
+                            button[onclick*="openManualBonusModal"],
+                            button[onclick*="openBonusForMember"],
+                            button[onclick*="openBonusSettingsModal"],
+                            button[onclick*="loadChronoSamplePresets"],
                             button[onclick*="approve"], 
                             button[onclick*="openFlaggedModal"],
+                            button[onclick*="openRosterModal"],
                             button[onclick*="openModal('modal-roster')"],
                             #nav-roster, 
                             #nav-hcbonus, 
@@ -1985,6 +2379,12 @@
                 await loadData();
             }
 
+            ensureRosterNormalized();
+            populateHourDropdowns();
+            updateBonusRuleLabels();
+            bindRosterColorInputs();
+            startLiveClocks();
+
             // Initialize Dashboard
             renderCurrentTab();
             
@@ -1993,3 +2393,630 @@
                 toggleEditMode();
             }
         });
+
+        /* ================= CHRONOROSTER 24H HUB ENGINE ================= */
+        let simulatedTimeMode = false;
+        let simulatedMinutes = 13 * 60 + 30;
+        let chronoParsedEventsList = [];
+        let chronoSynth = null;
+
+        function playBeep(type = 'success') {
+            try {
+                if (!chronoSynth && window.Tone) {
+                    chronoSynth = new Tone.Synth({
+                        oscillator: { type: 'sine' },
+                        envelope: { attack: 0.005, decay: 0.1, sustain: 0.01, release: 0.1 }
+                    }).toDestination();
+                }
+                if (chronoSynth && window.Tone && Tone.context.state === 'running') {
+                    if (type === 'success') {
+                        chronoSynth.triggerAttackRelease('C5', '0.08');
+                    } else if (type === 'bonus') {
+                        chronoSynth.triggerAttackRelease('E5', '0.06');
+                        setTimeout(() => chronoSynth.triggerAttackRelease('G5', '0.1'), 70);
+                    } else if (type === 'alert') {
+                        chronoSynth.triggerAttackRelease('A3', '0.12');
+                    }
+                }
+            } catch (e) {
+                // Audio muted or unavailable
+            }
+        }
+
+        function populateHourDropdowns() {
+            const startSelect = document.getElementById('roster-start-hour');
+            const endSelect = document.getElementById('roster-end-hour');
+            if (!startSelect || !endSelect || startSelect.options.length > 0) return;
+
+            for (let h = 0; h < 24; h++) {
+                const val = String(h).padStart(2, '0');
+                const optStart = document.createElement('option');
+                optStart.value = String(h);
+                optStart.textContent = `${val}:00 (${h === 0 ? 'Midnight' : h === 12 ? 'Noon' : val + ':00'})`;
+                startSelect.appendChild(optStart);
+
+                const optEnd = document.createElement('option');
+                optEnd.value = String(h);
+                optEnd.textContent = `${val}:00`;
+                endSelect.appendChild(optEnd);
+            }
+            const opt24 = document.createElement('option');
+            opt24.value = '24';
+            opt24.textContent = '24:00 (End of Day)';
+            endSelect.appendChild(opt24);
+        }
+
+        function bindRosterColorInputs() {
+            const colorPicker = document.getElementById('roster-color');
+            const colorText = document.getElementById('roster-color-text');
+            if (!colorPicker || !colorText) return;
+            colorPicker.addEventListener('input', (e) => { colorText.value = e.target.value; });
+            colorText.addEventListener('input', (e) => {
+                if (/^#[0-9A-Fa-f]{6}$/.test(e.target.value)) colorPicker.value = e.target.value;
+            });
+        }
+
+        function getCurrentMinutes() {
+            if (simulatedTimeMode) return simulatedMinutes;
+            const now = new Date();
+            return now.getHours() * 60 + now.getMinutes() + now.getSeconds() / 60;
+        }
+
+        function isMemberCurrentlyScheduled(member, curMin) {
+            if (!member || !member.scheduleEnabled) return false;
+            const startMin = (Number(member.startHour) || 0) * 60;
+            const endMin = (Number(member.endHour) || 0) * 60;
+            if (endMin <= startMin) {
+                return curMin >= startMin || curMin < endMin;
+            }
+            return curMin >= startMin && curMin < endMin;
+        }
+
+        function getShiftDurationHours(member) {
+            if (!member) return 0;
+            let diff = (Number(member.endHour) || 0) - (Number(member.startHour) || 0);
+            if (diff <= 0) diff += 24;
+            return diff;
+        }
+
+        function calculateBonusHours(member) {
+            let nightHours = 0;
+            let peakHours = 0;
+            if (!member || !member.scheduleEnabled) return { nightHours, peakHours };
+            let cur = Number(member.startHour) || 0;
+            const end = Number(member.endHour) || 0;
+            let guard = 0;
+
+            while (cur !== end && guard < 24) {
+                if (cur >= 0 && cur < 6) nightHours++;
+                if (cur >= 18 && cur < 22) peakHours++;
+                cur = (cur + 1) % 24;
+                if (cur === 0 && end === 24) break;
+                guard++;
+            }
+            return { nightHours, peakHours };
+        }
+
+        function generateMiniProgressBar(member) {
+            const startPct = ((Number(member.startHour) || 0) / 24) * 100;
+            const durPct = (getShiftDurationHours(member) / 24) * 100;
+            if (startPct + durPct <= 100) {
+                return `<div class="h-full rounded-full" style="margin-left: ${startPct}%; width: ${durPct}%; background-color: ${member.color};"></div>`;
+            }
+            const firstSegment = 100 - startPct;
+            const secondSegment = durPct - firstSegment;
+            return `
+                <div class="absolute h-full rounded-l-full" style="left: ${startPct}%; width: ${firstSegment}%; background-color: ${member.color};"></div>
+                <div class="absolute h-full rounded-r-full" style="left: 0%; width: ${secondSegment}%; background-color: ${member.color};"></div>
+            `;
+        }
+
+        function polarToCartesian(centerX, centerY, radius, angleInDegrees) {
+            const angleInRadians = (angleInDegrees - 90) * Math.PI / 180.0;
+            return {
+                x: centerX + (radius * Math.cos(angleInRadians)),
+                y: centerY + (radius * Math.sin(angleInRadians))
+            };
+        }
+
+        function describeArc(x, y, radius, startAngle, endAngle) {
+            const start = polarToCartesian(x, y, radius, endAngle);
+            const end = polarToCartesian(x, y, radius, startAngle);
+            let diff = endAngle - startAngle;
+            if (diff < 0) diff += 360;
+            const largeArcFlag = diff <= 180 ? "0" : "1";
+            return ["M", start.x, start.y, "A", radius, radius, 0, largeArcFlag, 0, end.x, end.y].join(" ");
+        }
+
+        function getScheduledMembers() {
+            ensureRosterNormalized();
+            return appState.roster.filter(m => m.scheduleEnabled);
+        }
+
+        function renderChronoRosterTab() {
+            ensureRosterNormalized();
+            updateBonusRuleLabels();
+            render24HourDial();
+            updateChronoDashboardMetrics();
+        }
+
+        function render24HourDial() {
+            const svg = document.getElementById('dialSvg');
+            if (!svg) return;
+
+            const scheduled = getScheduledMembers();
+            const centerX = 300;
+            const centerY = 300;
+            const baseRadius = 250;
+            const innerClearRadius = 122;
+            const maxSpan = baseRadius - 14 - innerClearRadius;
+            const trackGap = scheduled.length > 10 ? Math.max(5, Math.floor(maxSpan / scheduled.length)) : 11;
+            const strokeWidth = trackGap < 8 ? 5 : 8;
+
+            let html = '';
+            html += `<circle cx="${centerX}" cy="${centerY}" r="${baseRadius + 18}" fill="none" stroke="#1e293b" stroke-width="1.5" stroke-dasharray="3 4"/>`;
+            html += `<circle cx="${centerX}" cy="${centerY}" r="${baseRadius + 2}" fill="none" stroke="#334155" stroke-width="2"/>`;
+
+            for (let h = 0; h < 24; h++) {
+                const angle = (h / 24) * 360;
+                const tickOuter = polarToCartesian(centerX, centerY, baseRadius + 10, angle);
+                const tickInner = polarToCartesian(centerX, centerY, baseRadius - (h % 3 === 0 ? 8 : 4), angle);
+                const isMajor = h % 3 === 0;
+                html += `<line x1="${tickInner.x}" y1="${tickInner.y}" x2="${tickOuter.x}" y2="${tickOuter.y}" stroke="${isMajor ? '#94a3b8' : '#475569'}" stroke-width="${isMajor ? '2' : '1'}" />`;
+
+                if (h % 2 === 0) {
+                    const textPos = polarToCartesian(centerX, centerY, baseRadius + 26, angle);
+                    const label = String(h).padStart(2, '0');
+                    html += `<text x="${textPos.x}" y="${textPos.y + 4}" fill="${h % 6 === 0 ? '#cbd5e1' : '#64748b'}" font-size="10" font-family="JetBrains Mono" font-weight="${h % 6 === 0 ? '700' : '500'}" text-anchor="middle">${label}</text>`;
+                }
+            }
+
+            const nightArc = describeArc(centerX, centerY, baseRadius - 40, 0, 90);
+            html += `<path d="${nightArc}" fill="none" stroke="#6366f1" stroke-width="45" opacity="0.06"/>`;
+            const peakArc = describeArc(centerX, centerY, baseRadius - 40, 270, 330);
+            html += `<path d="${peakArc}" fill="none" stroke="#f59e0b" stroke-width="45" opacity="0.06"/>`;
+
+            const curMin = getCurrentMinutes();
+            scheduled.forEach((member, index) => {
+                const r = Math.max(innerClearRadius, baseRadius - 14 - (index * trackGap));
+                html += `<circle cx="${centerX}" cy="${centerY}" r="${r}" fill="none" stroke="#1e293b" stroke-width="3" opacity="0.4"/>`;
+
+                const startAngle = ((Number(member.startHour) || 0) / 24) * 360;
+                let endAngle = ((Number(member.endHour) || 0) / 24) * 360;
+                if (endAngle <= startAngle) endAngle += 360;
+
+                const arcPath = describeArc(centerX, centerY, r, startAngle, endAngle);
+                const isActive = isMemberCurrentlyScheduled(member, curMin);
+                const glowOpacity = isActive ? '0.92' : '0.42';
+                const filterAttr = isActive ? `style="filter: drop-shadow(0 0 6px ${member.color});"` : '';
+                const startPt = polarToCartesian(centerX, centerY, r, startAngle);
+                const endPt = polarToCartesian(centerX, centerY, r, endAngle);
+
+                html += `
+                    <g class="cursor-pointer" onclick="inspectMember('${member.id}')">
+                        <path d="${arcPath}" fill="none" stroke="transparent" stroke-width="16" />
+                        <path d="${arcPath}" fill="none" stroke="${member.color}" stroke-width="${strokeWidth}" stroke-linecap="round" opacity="${glowOpacity}" ${filterAttr}>
+                            <title>${member.name} (${String(member.startHour).padStart(2,'0')}:00 - ${String(member.endHour).padStart(2,'0')}:00)</title>
+                        </path>
+                        <circle cx="${startPt.x}" cy="${startPt.y}" r="4" fill="#ffffff" stroke="${member.color}" stroke-width="2"/>
+                        <circle cx="${endPt.x}" cy="${endPt.y}" r="4" fill="${member.color}"/>
+                    </g>
+                `;
+            });
+
+            const currentAngle = (curMin / 1440) * 360;
+            const needleTip = polarToCartesian(centerX, centerY, baseRadius + 14, currentAngle);
+            const needleCenter = polarToCartesian(centerX, centerY, 110, currentAngle);
+
+            html += `
+                <line x1="${needleCenter.x}" y1="${needleCenter.y}" x2="${needleTip.x}" y2="${needleTip.y}" stroke="#ef4444" stroke-width="2.5" stroke-linecap="round" style="filter: drop-shadow(0 0 8px #ef4444);"/>
+                <circle cx="${needleTip.x}" cy="${needleTip.y}" r="4" fill="#ef4444" />
+            `;
+
+            svg.innerHTML = html;
+            renderDialLegend(scheduled, curMin);
+        }
+
+        function renderDialLegend(scheduled, curMin) {
+            const legendContainer = document.getElementById('dialLegend');
+            if (!legendContainer) return;
+            if (scheduled.length === 0) {
+                legendContainer.innerHTML = `<span class="text-slate-500 italic">No 24H shifts scheduled yet. Add a member in Roster or load 24H presets.</span>`;
+                return;
+            }
+            legendContainer.innerHTML = scheduled.map(m => {
+                const isScheduled = isMemberCurrentlyScheduled(m, curMin);
+                return `
+                    <div onclick="inspectMember('${m.id}')" class="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-950/70 border ${isScheduled ? 'border-slate-700 ring-1 ring-indigo-500/50' : 'border-slate-800'} cursor-pointer hover:bg-slate-800 transition">
+                        <span class="w-2.5 h-2.5 rounded-full" style="background-color: ${m.color}"></span>
+                        <span class="font-medium text-slate-300">${m.name}</span>
+                        <span class="text-[10px] text-slate-500 font-mono">(${String(m.startHour).padStart(2,'0')}-${String(m.endHour).padStart(2,'0')}h)</span>
+                        ${m.clockedIn ? '<span class="w-1.5 h-1.5 rounded-full bg-emerald-400" title="Clocked In"></span>' : ''}
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function updateChronoDashboardMetrics() {
+            const centerTimeEl = document.getElementById('centerTimeDisplay');
+            if (!centerTimeEl) return;
+
+            const scheduled = getScheduledMembers();
+            const rules = appState.chronoBonusRules || { nightBonus: 4.0, peakBonus: 2.5, punctualBonus: 5.0 };
+            const curMin = getCurrentMinutes();
+            const hours = Math.floor(curMin / 60) % 24;
+            const mins = Math.floor(curMin % 60);
+            const timeStr = `${String(hours).padStart(2, '0')}:${String(mins).padStart(2, '0')}`;
+            centerTimeEl.textContent = timeStr;
+
+            let scheduledCount = 0;
+            let clockedCount = 0;
+            let missingCount = 0;
+            let currentHourlyBurn = 0;
+
+            scheduled.forEach(m => {
+                if (isMemberCurrentlyScheduled(m, curMin)) {
+                    scheduledCount++;
+                    let hrRate = Number(m.hourlyRate) || 0;
+                    if (hours >= 0 && hours < 6) hrRate += rules.nightBonus;
+                    if (hours >= 18 && hours < 22) hrRate += rules.peakBonus;
+                    currentHourlyBurn += hrRate;
+                    if (m.clockedIn) clockedCount++;
+                    else missingCount++;
+                }
+            });
+
+            document.getElementById('centerActiveCount').textContent = `${clockedCount} / ${scheduledCount}`;
+            document.getElementById('centerHourlyCost').textContent = `$${currentHourlyBurn.toFixed(0)}/h`;
+
+            const centerSummary = document.getElementById('centerStatusSummary');
+            if (missingCount > 0) {
+                centerSummary.innerHTML = `<span class="text-rose-400 font-bold">${missingCount} Missing Check-in</span>`;
+            } else if (scheduledCount === 0) {
+                centerSummary.innerHTML = `<span class="text-slate-400">No scheduled coverage</span>`;
+            } else {
+                centerSummary.innerHTML = `<span class="text-emerald-400 font-medium">100% On-Duty Clocked In</span>`;
+            }
+
+            document.getElementById('statScheduledNow').textContent = scheduledCount;
+            document.getElementById('statClockedIn').textContent = clockedCount;
+            document.getElementById('statMissingClockins').textContent = missingCount;
+
+            const rate = scheduledCount > 0 ? Math.round((clockedCount / scheduledCount) * 100) : 100;
+            document.getElementById('statAttendanceRate').textContent = `${rate}% coverage active`;
+
+            let totalProjected = 0;
+            appState.roster.forEach(m => {
+                const b = computeMemberChronoBreakdown(m);
+                totalProjected += b.chronoTotal;
+            });
+            document.getElementById('statProjectedPay').textContent = `$${totalProjected.toFixed(2)}`;
+
+            renderClockInVerificationList(scheduled, curMin);
+        }
+
+        function renderClockInVerificationList(scheduled, curMin) {
+            const container = document.getElementById('clockInVerificationList');
+            if (!container) return;
+
+            if (scheduled.length === 0) {
+                container.innerHTML = `
+                    <div class="p-6 text-center text-xs text-slate-500 border border-dashed border-slate-800 rounded-2xl">
+                        No scheduled 24H shifts yet. Click <b>Schedule Member</b> or open <b>Paramedic Roster → Load 24H Presets</b>.
+                    </div>
+                `;
+                return;
+            }
+
+            const sorted = [...scheduled].sort((a, b) => {
+                const aActive = isMemberCurrentlyScheduled(a, curMin);
+                const bActive = isMemberCurrentlyScheduled(b, curMin);
+                if (aActive && !bActive) return -1;
+                if (!aActive && bActive) return 1;
+                return (a.startHour || 0) - (b.startHour || 0);
+            });
+
+            container.innerHTML = sorted.map(m => {
+                const onShift = isMemberCurrentlyScheduled(m, curMin);
+                let statusBadge = '';
+                if (onShift) {
+                    statusBadge = m.clockedIn
+                        ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 flex items-center gap-1"><i class="fa-solid fa-check"></i> On Duty (${m.clockInTime || 'Checked'})</span>`
+                        : `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/20 text-rose-400 border border-rose-500/30 animate-pulse flex items-center gap-1"><i class="fa-solid fa-triangle-exclamation"></i> Missing Clock-In</span>`;
+                } else {
+                    statusBadge = `<span class="px-2 py-0.5 rounded-full text-[10px] bg-slate-800 text-slate-400 border border-slate-700">Off Shift</span>`;
+                }
+
+                return `
+                    <div class="p-3 rounded-2xl bg-slate-950/70 border ${onShift ? (m.clockedIn ? 'border-emerald-500/30' : 'border-rose-500/40') : 'border-slate-800'} flex items-center justify-between gap-2">
+                        <div class="flex items-center gap-3 min-w-0">
+                            <div class="w-3 h-3 rounded-full shrink-0" style="background-color: ${m.color}"></div>
+                            <div class="min-w-0">
+                                <div class="flex items-center gap-2">
+                                    <span class="font-bold text-xs text-white truncate">${m.name}</span>
+                                    <span class="text-[10px] text-slate-400 font-mono truncate">${m.discord || m.badge}</span>
+                                </div>
+                                <div class="text-[11px] text-slate-400 mt-0.5 flex items-center gap-2">
+                                    <span>Shift: <b>${String(m.startHour).padStart(2,'0')}:00 - ${String(m.endHour).padStart(2,'0')}:00</b></span>
+                                    <span>•</span>
+                                    <span>$${Number(m.hourlyRate).toFixed(2)}/hr</span>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="flex items-center gap-2 shrink-0">
+                            ${statusBadge}
+                            <button onclick="toggleMemberClockIn('${m.id}')" class="px-2.5 py-1.5 rounded-xl text-xs font-semibold ${m.clockedIn ? 'bg-slate-800 text-slate-300 hover:bg-slate-700' : 'bg-emerald-600 hover:bg-emerald-500 text-white'} transition">
+                                ${m.clockedIn ? 'Clock Out' : 'Clock In'}
+                            </button>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function toggleMemberClockIn(memberId) {
+            const member = appState.roster.find(m => m.id === memberId);
+            if (!member) return;
+            normalizeRosterMember(member);
+            member.clockedIn = !member.clockedIn;
+            if (member.clockedIn) {
+                const now = new Date();
+                member.clockInTime = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+                showToast(`${member.name} has clocked in.`, 'success');
+                playBeep('success');
+            } else {
+                member.clockOutTime = 'Now';
+                showToast(`${member.name} has clocked out.`, 'info');
+                playBeep('alert');
+            }
+            render24HourDial();
+            updateChronoDashboardMetrics();
+            if (appState.currentTab === 'payouts') renderPayouts();
+            saveData();
+        }
+
+        function toggleDialTimeMode() {
+            simulatedTimeMode = !simulatedTimeMode;
+            const btn = document.getElementById('dialTimeModeBtn');
+            const scrubberWrap = document.getElementById('dialTimeScrubberWrap');
+            if (simulatedTimeMode) {
+                if (btn) {
+                    btn.textContent = `Time: Demo ${String(Math.floor(simulatedMinutes / 60)).padStart(2,'0')}:${String(simulatedMinutes % 60).padStart(2,'0')}`;
+                    btn.classList.add('bg-indigo-600', 'text-white');
+                    btn.classList.remove('bg-slate-800', 'text-slate-300');
+                }
+                if (scrubberWrap) scrubberWrap.classList.remove('hidden');
+                showToast('Switched to Demo Time Scrubber mode', 'info');
+            } else {
+                if (btn) {
+                    btn.textContent = 'Time: Live Local';
+                    btn.classList.remove('bg-indigo-600', 'text-white');
+                    btn.classList.add('bg-slate-800', 'text-slate-300');
+                }
+                if (scrubberWrap) scrubberWrap.classList.add('hidden');
+                showToast('Switched to Live Local Clock', 'info');
+            }
+            render24HourDial();
+            updateChronoDashboardMetrics();
+        }
+
+        function onDialScrub(val) {
+            simulatedMinutes = parseInt(val, 10) || 0;
+            const hh = String(Math.floor(simulatedMinutes / 60)).padStart(2, '0');
+            const mm = String(simulatedMinutes % 60).padStart(2, '0');
+            const label = document.getElementById('dialTimeScrubberLabel');
+            const btn = document.getElementById('dialTimeModeBtn');
+            if (label) label.textContent = `${hh}:${mm}`;
+            if (btn && simulatedTimeMode) btn.textContent = `Time: Demo ${hh}:${mm}`;
+            render24HourDial();
+            updateChronoDashboardMetrics();
+        }
+
+        function inspectMember(memberId) {
+            const m = appState.roster.find(x => x.id === memberId);
+            if (!m) return;
+            showToast(`Selected ${m.name} (${m.discord || m.badge}) — ${String(m.startHour).padStart(2,'0')}:00 to ${String(m.endHour).padStart(2,'0')}:00`, 'info');
+        }
+
+        function loadChronoSamplePresets() {
+            ensureRosterNormalized();
+            let added = 0;
+            CHRONO_PRESET_MEMBERS.forEach(preset => {
+                const exists = appState.roster.some(r =>
+                    r.id === preset.id ||
+                    (r.discord && r.discord.toLowerCase() === preset.discord.toLowerCase()) ||
+                    (r.badge && r.badge === preset.badge)
+                );
+                if (!exists) {
+                    appState.roster.push(JSON.parse(JSON.stringify(preset)));
+                    added++;
+                }
+            });
+            showToast(added > 0 ? `Loaded ${added} sample 24H scheduled presets.` : 'All 24H presets are already in roster.', 'success');
+            renderRoster();
+            render24HourDial();
+            updateChronoDashboardMetrics();
+            if (appState.currentTab === 'payouts') renderPayouts();
+            saveData();
+        }
+
+        function insertSampleDiscordBotCommands() {
+            const sample = `[10/31 00:02] Bot: @alex_ops clocked in.
+[10/31 06:00] Bot: @schen_mod has clocked in for Shift (06:00 - 14:00)
+[10/31 12:15] ModBot: !bonus @alex_ops 25 Resolved Server Outage Night Incident
+[10/31 14:00] Admin: !clockin @marcus_v 14:00
+[10/31 14:30] Lead: !bonus @marcus_v 15 Queue Clearing Surge Bounty
+[10/31 18:00] Bot: @elena_r clocked in.`;
+            const textarea = document.getElementById('ingest-textarea');
+            if (textarea) textarea.value = sample;
+            showToast('Loaded sample Discord bot command stream.', 'info');
+        }
+
+        function renderParsedBotEvents() {
+            const container = document.getElementById('parsedEventsContainer');
+            const countEl = document.getElementById('parsedEventsCount');
+            if (countEl) countEl.textContent = `${chronoParsedEventsList.length} events`;
+            if (!container) return;
+
+            if (chronoParsedEventsList.length === 0) {
+                container.innerHTML = `<p class="text-slate-500 italic text-center py-4">No bot commands parsed yet.</p>`;
+                return;
+            }
+
+            container.innerHTML = chronoParsedEventsList.map(ev => {
+                if (ev.type === 'bonus') {
+                    return `
+                        <div class="p-2.5 rounded-xl bg-slate-900 border border-emerald-500/30 flex items-center justify-between text-xs">
+                            <div class="min-w-0">
+                                <span class="font-bold text-white">${ev.memberName}</span>
+                                <span class="text-slate-400 font-mono">(${ev.tag})</span>
+                                <div class="text-[11px] text-slate-400 truncate">${ev.reason}</div>
+                            </div>
+                            <span class="font-bold font-mono text-emerald-400 shrink-0 ml-2">+$${ev.amount.toFixed(2)}</span>
+                        </div>
+                    `;
+                }
+                if (ev.type === 'clockin') {
+                    return `
+                        <div class="p-2.5 rounded-xl bg-slate-900 border border-indigo-500/30 flex items-center justify-between text-xs">
+                            <div>
+                                <span class="font-bold text-white">${ev.memberName}</span>
+                                <span class="text-slate-400 font-mono">(${ev.tag})</span>
+                                <div class="text-[11px] text-emerald-400">Clocked in (${ev.time})</div>
+                            </div>
+                            <span class="px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-300 font-mono text-[10px]">Clock-In</span>
+                        </div>
+                    `;
+                }
+                return `
+                    <div class="p-2.5 rounded-xl bg-slate-900 border border-slate-700 flex items-center justify-between text-xs">
+                        <div>
+                            <span class="font-bold text-white">${ev.memberName}</span>
+                            <span class="text-slate-400 font-mono">(${ev.tag})</span>
+                            <div class="text-[11px] text-slate-400">Shift ended</div>
+                        </div>
+                        <span class="px-2 py-0.5 rounded bg-slate-800 text-slate-400 font-mono text-[10px]">Clock-Out</span>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function openManualBonusModal() {
+            const select = document.getElementById('bonusMemberSelect');
+            if (!select) return;
+            select.innerHTML = '';
+            appState.roster.forEach(m => {
+                const opt = document.createElement('option');
+                opt.value = m.id;
+                opt.textContent = `${m.name} (${m.discord || m.badge})`;
+                select.appendChild(opt);
+            });
+            openModal('modal-bonus-grant');
+        }
+
+        function openBonusForMember(memberId) {
+            openManualBonusModal();
+            const select = document.getElementById('bonusMemberSelect');
+            if (select) select.value = memberId;
+        }
+
+        function handleSaveBonusGrant(e) {
+            e.preventDefault();
+            const memberId = document.getElementById('bonusMemberSelect').value;
+            const amount = parseFloat(document.getElementById('bonusGrantAmount').value) || 0;
+            const reason = document.getElementById('bonusGrantReason').value.trim();
+
+            const member = appState.roster.find(m => m.id === memberId);
+            if (member && amount > 0) {
+                normalizeRosterMember(member);
+                member.additionalBonuses.push({ amount, reason, timestamp: new Date().toISOString() });
+                showToast(`Granted $${amount} bonus to ${member.name}!`, 'success');
+                playBeep('bonus');
+                closeModal('modal-bonus-grant');
+                renderPayouts();
+                updateChronoDashboardMetrics();
+                saveData();
+            }
+        }
+
+        function openBonusSettingsModal() {
+            const rules = appState.chronoBonusRules || { nightBonus: 4.0, peakBonus: 2.5, punctualBonus: 5.0 };
+            document.getElementById('cfgNightBonus').value = Number(rules.nightBonus).toFixed(2);
+            document.getElementById('cfgPeakBonus').value = Number(rules.peakBonus).toFixed(2);
+            document.getElementById('cfgPunctualBonus').value = Number(rules.punctualBonus).toFixed(2);
+            openModal('modal-bonus-settings');
+        }
+
+        function updateBonusRuleLabels() {
+            const rules = appState.chronoBonusRules || { nightBonus: 4.0, peakBonus: 2.5, punctualBonus: 5.0 };
+            const nEl = document.getElementById('labelNightBonus');
+            const pEl = document.getElementById('labelPeakBonus');
+            const cEl = document.getElementById('labelPunctualBonus');
+            if (nEl) nEl.textContent = `+$${Number(rules.nightBonus).toFixed(2)}/hr`;
+            if (pEl) pEl.textContent = `+$${Number(rules.peakBonus).toFixed(2)}/hr`;
+            if (cEl) cEl.textContent = `+$${Number(rules.punctualBonus).toFixed(2)} flat`;
+        }
+
+        function handleSaveBonusRules(e) {
+            e.preventDefault();
+            appState.chronoBonusRules = {
+                nightBonus: parseFloat(document.getElementById('cfgNightBonus').value) || 0,
+                peakBonus: parseFloat(document.getElementById('cfgPeakBonus').value) || 0,
+                punctualBonus: parseFloat(document.getElementById('cfgPunctualBonus').value) || 0
+            };
+            updateBonusRuleLabels();
+            closeModal('modal-bonus-settings');
+            showToast('Updated hourly differential bonus rules.', 'success');
+            render24HourDial();
+            updateChronoDashboardMetrics();
+            if (appState.currentTab === 'payouts') renderPayouts();
+            saveData();
+        }
+
+        function exportPayoutSummary() {
+            ensureRosterNormalized();
+            let csv = 'Badge,Name,Discord,Rank,24H_Shift,24H_Hours,24H_Base_Rate,24H_Base_Pay,Differential,Grants_And_Punctual,Discord_Logged_Hours,Discord_Log_Pay,Grand_Total\n';
+            appState.roster.forEach(m => {
+                const d = appState.hourlyData[m.id];
+                const discordHrs = d ? d.dutyHrs : 0;
+                const discordPay = d ? d.totalPayout : 0;
+                const c = computeMemberChronoBreakdown(m);
+                const grand = discordPay + c.chronoTotal;
+                const shiftStr = m.scheduleEnabled ? `${String(m.startHour).padStart(2,'0')}:00-${String(m.endHour).padStart(2,'0')}:00` : 'Unscheduled';
+
+                csv += `"${m.badge}","${m.name}","${m.discord || ''}","${m.rank || ''}","${shiftStr}",${c.scheduledHours},${Number(m.hourlyRate || 0).toFixed(2)},${c.basePay.toFixed(2)},${c.diffPay.toFixed(2)},${(c.grantsPay + c.punctualPay).toFixed(2)},${discordHrs.toFixed(2)},${discordPay.toFixed(2)},${grand.toFixed(2)}\n`;
+            });
+
+            const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.setAttribute('href', url);
+            link.setAttribute('download', `ems_unified_payout_ledger_${Date.now()}.csv`);
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            showToast('Exported unified payout ledger to CSV.', 'success');
+        }
+
+        function startLiveClocks() {
+            const clockEl = document.getElementById('live-clock');
+            const dateEl = document.getElementById('live-date');
+            if (!clockEl || !dateEl) return;
+
+            function tick() {
+                const now = new Date();
+                const hrs = String(now.getUTCHours()).padStart(2, '0');
+                const mins = String(now.getUTCMinutes()).padStart(2, '0');
+                const secs = String(now.getUTCSeconds()).padStart(2, '0');
+                clockEl.textContent = `${hrs}:${mins}:${secs} UTC`;
+                dateEl.textContent = now.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+
+                if (!simulatedTimeMode && appState.currentTab === 'chronoroster') {
+                    render24HourDial();
+                    updateChronoDashboardMetrics();
+                }
+            }
+
+            tick();
+            setInterval(tick, 1000);
+        }
